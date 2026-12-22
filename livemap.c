@@ -132,6 +132,10 @@ static void LmRebuild(void) {
     cvNDone = 0; cvDirty = 1;
     MapgenSettings s; s.chunkSize = LM_S;
     int w = SDL_GetCPUCount() - 1; if (w < 1) w = 1; if (w > 16) w = 16;
+#ifdef PANOPTYCUS_UEFI
+    /* Threads gibt es nur ueber MP-Services; reichen die freien Hilfsprozessoren nicht, erzeugt der Hauptthread die Kacheln */
+    { extern int efi_ap_free(void); int aps = efi_ap_free(); if (aps < 2) w = 0; else if (w > aps - 1) w = aps - 1; }
+#endif
     s.workers = w; s.memoryMB = 768; s.timeoutSec = 3;
     MapgenHooks h = { LmUpload, LmRelease, LmNow };
     MapgenStart(&s, &h);
