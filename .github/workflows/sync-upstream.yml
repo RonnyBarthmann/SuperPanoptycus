@@ -18,7 +18,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@https://github.com"
-          git remote add upstream https://github.com
+          git remote add upstream https://github.com/RonnyBarthmann/Panoptycus
           git fetch upstream
           git checkout -b sync-upstream
           git merge upstream/main --no-edit || true
