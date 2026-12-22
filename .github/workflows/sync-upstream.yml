@@ -1,0 +1,28 @@
+name: Sync Upstream
+on:
+  workflow_dispatch: # Ermöglicht manuelles Starten per Button auf GitHub
+  schedule:
+    - cron: '0 8 * * *' # Prüft zusätzlich jeden Tag um 8:00 Uhr UTC
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pull from upstream and create PR
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git remote add upstream https://github.com
+          git fetch upstream
+          git checkout -b sync-upstream
+          git merge upstream/main --no-edit || true
+          git push -u origin sync-upstream --force
+          gh pr create --title "Sync with Panoptycus" --body "Übernimmt neue Commits aus Panoptycus" --base main --head sync-upstream || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
