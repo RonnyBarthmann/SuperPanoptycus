@@ -1,4 +1,4 @@
-# Panoptycus - monsters.conf
+# SuperPanoptycus - monsters.conf
 # Monstertypen. Reihenfolge: Dämon, Schleim, Fledermaus, Unhold, Spucker.
 #  hp / attack  Faktoren auf Monster-Leben/-Angriff (game.conf: monster_*)
 #  speed        Lauftempo pro Frame
@@ -22,9 +22,9 @@ radius = 34
 ranged = 0
 
 [monster]
-name = Fledermaus      # schnell, wenig Leben
-hp = 0.5
-attack = 0.8
+name = Fledermaus      # fliegt, sehr wenig Angriff und Leben
+hp = 0.25
+attack = 0.35
 speed = 4.2
 radius = 24
 ranged = 0

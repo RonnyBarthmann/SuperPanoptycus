@@ -1,5 +1,5 @@
 /* Vergleichstest Software-Renderer / SDL-Renderer: zeichnet eine Testszene und speichert sie als BMP.
- *   test_sw <0|1 software> <bild.png> <ausgabe.bmp>   (SDL_VIDEODRIVER=dummy PANOPTYCUS_SOFTWARE=1 für den SDL-Pfad) */
+ *   test_sw <0|1 software> <bild.png> <ausgabe.bmp>   (SDL_VIDEODRIVER=dummy SUPERPANOPTYCUS_SOFTWARE=1 für den SDL-Pfad) */
 #include <stdio.h>
 #include <stdlib.h>
 #include "../sdl_wrapper.h"

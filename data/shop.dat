@@ -1,4 +1,4 @@
-# Panoptycus - shop.dat
+# SuperPanoptycus - shop.dat
 # Angebote des Shops. Die Reiter ergeben sich aus path (Ebenen durch / getrennt, Reihenfolge wie in der Datei).
 #  id      eindeutiger Name (max. 31 Zeichen); der Kaufzähler im Spielstand hängt daran
 #  path    z. B. Kostenlos/Täglich

@@ -1,8 +1,8 @@
-Panoptycus - Mitwirkende
+SuperPanoptycus - Mitwirkende
 ========================
 
 Ronny Barthmann  (https://github.com/RonnyBarthmann)
-  Projektinhaber und Entwickler. Panoptycus ist ein Fork von IdleManager
+  Projektinhaber und Entwickler. SuperPanoptycus ist ein Fork von IdleManager
   (https://github.com/RonnyBarthmann/IdleManager), ebenfalls von Ronny Barthmann
   entwickelt. IdleManager ist die Grundbasis dieses Projekts: Spielidee, Aufbau
   (SDL-Wrapper, Spielstand, Simulation, Item-System) und die von Hand geschriebene

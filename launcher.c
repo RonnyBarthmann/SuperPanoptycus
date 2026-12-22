@@ -1,5 +1,5 @@
 /* ==================================================================
- * Panoptycus-Launcher: ein kleines Hauptmenü, das das Spiel (oder dessen Werkzeuge) als eigenen Prozess startet.
+ * SuperPanoptycus-Launcher: ein kleines Hauptmenü, das das Spiel (oder dessen Werkzeuge) als eigenen Prozess startet.
  *
  * - Benutzt dieselbe Plattformschicht (sdl_wrapper) und dieselben UI-Bausteine (ui.c) wie das Spiel.
  * - Alle Parameter, die dem Launcher übergeben werden, gehen an das gestartete Programm weiter
@@ -7,13 +7,13 @@
  *   und "Map-Vorschau" --livemap.
  * - Beim Start eines Programms schließt der Launcher sein Fenster, wartet im Hintergrund auf das Ende des
  *   Programms und öffnet sein Fenster danach wieder. (UEFI: währenddessen wird nichts gezeichnet.)
- * - Fenstergröße und Vollbild kommen aus der Konfiguration des Spiels (panoptycus.conf).
- * - Eigene Konfiguration: launcher.conf neben panoptycus.conf, genau zwei Zeilen:
+ * - Fenstergröße und Vollbild kommen aus der Konfiguration des Spiels (superpanoptycus.conf).
+ * - Eigene Konfiguration: launcher.conf neben superpanoptycus.conf, genau zwei Zeilen:
  *       Zeile 1: zusätzliche Parameter       (z. B.  --debug --touch)
- *       Zeile 2: zusätzliche Umgebungsvariablen (z. B.  PANOPTYCUS_SEED=5 SDL_VIDEODRIVER=x11)
+ *       Zeile 2: zusätzliche Umgebungsvariablen (z. B.  SUPERPANOPTYCUS_SEED=5 SDL_VIDEODRIVER=x11)
  *   Beide gelten für jedes gestartete Programm. Anführungszeichen ("...") fassen Werte mit Leerzeichen zusammen.
  * - Die Knöpfe "Savegame Editor" und "Map-Vorschau" gibt es nur im Entwicklermodus (debug = 1 in der Konfiguration,
- *   Umgebungsvariable PANOPTYCUS_DEBUG, Parameter --debug) und im UEFI-Port.
+ *   Umgebungsvariable SUPERPANOPTYCUS_DEBUG, Parameter --debug) und im UEFI-Port.
  * ================================================================== */
 
 #define _POSIX_C_SOURCE 200809L
@@ -28,7 +28,7 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
-#ifndef PANOPTYCUS_UEFI
+#ifndef SUPERPANOPTYCUS_UEFI
 #include <errno.h>
 #endif
 
@@ -40,7 +40,7 @@
 #define NOUSER
 #define NOGDI
 #include <windows.h>
-#elif !defined(PANOPTYCUS_UEFI)
+#elif !defined(SUPERPANOPTYCUS_UEFI)
 #include <unistd.h>
 #include <sys/wait.h>
 #endif
@@ -89,7 +89,7 @@ static int     gLocal = 0, gSoftware = 0;
 static void LoadLauncherConf(void) {
     const char *pc = PathConf();
     size_t n = strlen(pc);
-    const char *tail = "panoptycus.conf";
+    const char *tail = "superpanoptycus.conf";
     size_t tl = strlen(tail);
     if (n >= tl && !strcmp(pc + n - tl, tail)) snprintf(gLauncherConf, sizeof gLauncherConf, "%.*slauncher.conf", (int)(n - tl), pc);
     else snprintf(gLauncherConf, sizeof gLauncherConf, "%s.launcher", pc);
@@ -113,9 +113,9 @@ static void LoadLauncherConf(void) {
 /* Pfad des Spiels: im Ordner des Launchers, sonst der Name allein (PATH bzw. aktuelles Verzeichnis) */
 static void GamePath(char *out, size_t size) {
 #ifdef _WIN32
-    const char *exe = "panoptycus.exe";
+    const char *exe = "superpanoptycus.exe";
 #else
-    const char *exe = "panoptycus";
+    const char *exe = "superpanoptycus";
 #endif
     const char *slash = NULL;
     for (const char *p = gSelf; *p; p++) if (*p == '/' || *p == '\\') slash = p;
@@ -123,7 +123,7 @@ static void GamePath(char *out, size_t size) {
     else snprintf(out, size, "./%s", exe);
 }
 
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
 /* UEFI: das Spiel ist ein eigenes Programm auf demselben Datenträger (efi/efi_start.c) */
 extern int efi_run_child(const char *args);
 extern void efi_store_create(void);
@@ -139,7 +139,7 @@ static int RunGame(const char *extra1, const char *extra2) {
     for (int i = 0; i < gCfgArgs.n && a.n < MAX_ARGS - 3; i++) snprintf(a.v[a.n++], MAX_ARG_LEN, "%s", gCfgArgs.v[i]);
     if (extra1 && a.n < MAX_ARGS) snprintf(a.v[a.n++], MAX_ARG_LEN, "%s", extra1);
     if (extra2 && a.n < MAX_ARGS) snprintf(a.v[a.n++], MAX_ARG_LEN, "%s", extra2);
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
     char line[1024] = "";
     for (int i = 0; i < a.n; i++) { strncat(line, i ? " " : "", sizeof line - strlen(line) - 1); strncat(line, a.v[i], sizeof line - strlen(line) - 1); }
     return efi_run_child(line);
@@ -195,10 +195,10 @@ static int LauncherButton(double x, double y, double w, double h, const char *la
 }
 
 static int ShowDebugButtons(void) {
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
     return 1;
 #else
-    const char *e = getenv("PANOPTYCUS_DEBUG");
+    const char *e = getenv("SUPERPANOPTYCUS_DEBUG");
     return gDebugFlag || cfg.debug != 0 || (e && atoi(e) != 0);
 #endif
 }
@@ -206,7 +206,7 @@ static int ShowDebugButtons(void) {
 static int MenuFrame(void) {
     int act = ACT_NONE;
     UiFill(0, 0, 1920, 1080, COL_BG);
-    UiTextC(960, 110, 96, COL_INK, "Panoptycus");
+    UiTextC(960, 110, 96, COL_INK, "SuperPanoptycus");
     UiTextC(960, 240, 28, COL_MUTED, "Idle-RPG");
     if (LauncherButton(260, 330, 700, 150, "Spiel starten", 54, 0xBFE3A8)) act = ACT_GAME;
     if (LauncherButton(980, 330, 700, 150, "Spiel starten (software)", 44, 0xBFE3A8)) act = ACT_GAME_SW;
@@ -246,7 +246,7 @@ static int OpenWindow(void) {
     if (w < 320) w = 320;
     if (h < 200) h = 200;
     SDL_Wrapper_SetSoftwareThreads(cfg.sw_threads);
-    if (SDL_Wrapper_Init(w, h, "Panoptycus", gSoftware || cfg.force_software == 1) != 0) return 0;
+    if (SDL_Wrapper_Init(w, h, "SuperPanoptycus", gSoftware || cfg.force_software == 1) != 0) return 0;
     if (cfg.fullscreen != 0) SetFullscreen(1);
     SetFrameLimit(60);
     renderWidth = 1920; renderHeight = 1080; scale = 1.0;
@@ -262,7 +262,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--software")) gSoftware = 1;
         else if (!strcmp(argv[i], "--debug")) gDebugFlag = 1;
         else if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h") || !strcmp(argv[i], "/?")) {
-            puts("Panoptycus-Launcher: Hauptmenue, das das Spiel startet. Alle Parameter werden an das Spiel weitergereicht.\n"
+            puts("SuperPanoptycus-Launcher: Hauptmenue, das das Spiel startet. Alle Parameter werden an das Spiel weitergereicht.\n"
                  "Siehe doc/LAUNCHER.md.");
             return 0;
         }
@@ -270,8 +270,8 @@ int main(int argc, char **argv) {
     }
     PathsInit(gLocal);
     CfgInit();
-    if (!CfgLoad(PathConf())) CfgLoad(DATA_DIR "/panoptycus.default.conf");
-#ifdef PANOPTYCUS_UEFI
+    if (!CfgLoad(PathConf())) CfgLoad(DATA_DIR "/superpanoptycus.default.conf");
+#ifdef SUPERPANOPTYCUS_UEFI
     efi_store_create();          /* Spielstand/Konfiguration der Kindprogramme bleiben bis zum Beenden des Launchers im RAM */
 #endif
     LoadLauncherConf();
@@ -299,10 +299,10 @@ int main(int argc, char **argv) {
             if (key == 27) { act = ACT_QUIT; break; }
             DrawOutput(gCanvas);
             act = MenuFrame();
-            { static int fr = 0, fired = 0; fr++;   /* Test-Hooks: Screenshot nach Bild N, automatischer Klick (PANOPTYCUS_LAUNCH_ACT = 1..5) nach Bild 5 */
-              if (getenv("PANOPTYCUS_LAUNCH_ACT") && fr == 5 && !fired) { fired = 1; act = atoi(getenv("PANOPTYCUS_LAUNCH_ACT")); }
-              if (getenv("PANOPTYCUS_SHOT") && getenv("PANOPTYCUS_SHOT_FILE") && fr == atoi(getenv("PANOPTYCUS_SHOT"))) SaveScreenshot(getenv("PANOPTYCUS_SHOT_FILE"));
-              if (getenv("PANOPTYCUS_QUIT_AFTER") && fired && fr > 40) act = ACT_QUIT; }
+            { static int fr = 0, fired = 0; fr++;   /* Test-Hooks: Screenshot nach Bild N, automatischer Klick (SUPERPANOPTYCUS_LAUNCH_ACT = 1..5) nach Bild 5 */
+              if (getenv("SUPERPANOPTYCUS_LAUNCH_ACT") && fr == 5 && !fired) { fired = 1; act = atoi(getenv("SUPERPANOPTYCUS_LAUNCH_ACT")); }
+              if (getenv("SUPERPANOPTYCUS_SHOT") && getenv("SUPERPANOPTYCUS_SHOT_FILE") && fr == atoi(getenv("SUPERPANOPTYCUS_SHOT"))) SaveScreenshot(getenv("SUPERPANOPTYCUS_SHOT_FILE"));
+              if (getenv("SUPERPANOPTYCUS_QUIT_AFTER") && fired && fr > 40) act = ACT_QUIT; }
             DrawOutput(0);
             FillRect(0, 0, ww, wh, Col(0x000000));
             DrawImage(gCanvas, rx, ry, zw, zh);
@@ -311,16 +311,16 @@ int main(int argc, char **argv) {
         if (act == ACT_NONE || act == ACT_QUIT) { quit = 1; SDL_Wrapper_Quit(); break; }
         /* Fenster schließen, Programm laufen lassen, Fenster danach wieder öffnen */
         SDL_Wrapper_Quit();
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
         efi_launcher_suspend();
 #endif
         int rc = RunGame(act == ACT_GAME_SW ? "--software" : act == ACT_EDITOR ? "--editor" : act == ACT_MAP ? "--livemap" : NULL, NULL);
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
         efi_launcher_resume();
 #endif
-        if (rc < 0) fprintf(stderr, "Das Spiel konnte nicht gestartet werden (panoptycus neben dem Launcher?).\n");
+        if (rc < 0) fprintf(stderr, "Das Spiel konnte nicht gestartet werden (superpanoptycus neben dem Launcher?).\n");
     }
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
     efi_store_destroy();
 #endif
     return 0;

@@ -25,6 +25,7 @@ static int renderHeight;
 #include "maps.c"
 #include "data.c"
 #include "fx.c"
+#include "nav.c"
 #include "sim.c"
 #include "render.c"
 #include "screens.c"
@@ -159,7 +160,7 @@ static void SyncLayouts(void) {
 int GameLoadConfigs(void) {
     CfgInit();
     if (!CfgLoad(PathConf())) {                                /* fehlt: Vorlage (oder Standardwerte) übernehmen und anlegen */
-        CfgLoad(DATA_DIR "/panoptycus.default.conf");
+        CfgLoad(DATA_DIR "/superpanoptycus.default.conf");
         CfgSave(PathConf());
     }
     int errors = LoadItemConfigs(DATA_DIR);
@@ -200,7 +201,7 @@ static void HandleKey(int key, int *quit) {
         if (key == 'f') { int n; CollectChests(activeHero, &n); Toast("Kisten von %s eingesammelt", A->name); }
         if (key == 'n') A->autoNext = !A->autoNext;
     }
-    if (DebugMode()) {   /* Debug-Tasten nur mit --debug, debug = 1 oder PANOPTYCUS_DEBUGKEYS */
+    if (DebugMode()) {   /* Debug-Tasten nur mit --debug, debug = 1 oder SUPERPANOPTYCUS_DEBUGKEYS */
         if (key == '0') for (int i = 0; i < MAX_HEROES; i++) if (instances[i].used) RestartInstance(i);
         if (key == 'u') { for (int s = 0; s < StageCount; s++) player.cleared[s] = 1; Toast("DEBUG: alle Karten freigeschaltet"); }
         if (key == 'k') {
@@ -231,7 +232,7 @@ static void PresentCanvas(int Canvas, const View *view) {
     DrawOutput(0);
     DrawImage(VoidBG, 0, 0, ww, wh);
     DrawImage(Canvas, (int)floor(vr.x + 0.5), (int)floor(vr.y + 0.5), (int)floor(vr.w + 0.5), (int)floor(vr.h + 0.5));
-    { static int shot = 0; if (!shot && engineStep > 30000 && getenv("PANOPTYCUS_OFFLINE_SHOT")) { shot = 1; SaveScreenshot(getenv("PANOPTYCUS_OFFLINE_SHOT")); } }   /* Test-Hook */
+    { static int shot = 0; if (!shot && engineStep > 30000 && getenv("SUPERPANOPTYCUS_OFFLINE_SHOT")) { shot = 1; SaveScreenshot(getenv("SUPERPANOPTYCUS_OFFLINE_SHOT")); } }   /* Test-Hook */
     FlipBuffers();
 }
 
@@ -348,7 +349,7 @@ static void OfflineCatchup(int Canvas, View *view, double simSec) {
         UiTextC(960, y + h - 24, 18, COL_MUTED, "ESC = abbrechen");
         PresentCanvas(Canvas, view);
         if (GetKey() == 27) { aborted = 1; ClearKey(); }      /* GetKey liefert die Taste dieses Bildes (keine Warteschlange) */
-        if (getenv("PANOPTYCUS_OFFLINE_ABORT") && GetTimeSeconds() - tStart > atof(getenv("PANOPTYCUS_OFFLINE_ABORT"))) aborted = 1;   /* Test-Hook */
+        if (getenv("SUPERPANOPTYCUS_OFFLINE_ABORT") && GetTimeSeconds() - tStart > atof(getenv("SUPERPANOPTYCUS_OFFLINE_ABORT"))) aborted = 1;   /* Test-Hook */
     }
     MapgenSetSync(0);
     gSimNow = 0; gChestNoLimit = 0; gOffNoScroll = 0;
@@ -375,7 +376,7 @@ void GameMain(void) {
     /* (nur mit --debug; die Flächen werden erst bei der ersten 4x4-Ansicht angelegt, siehe DrawHeroMini) */
     if (LoadTextures() == 0) return;
 
-    srand(getenv("PANOPTYCUS_SEED") ? (unsigned)atoi(getenv("PANOPTYCUS_SEED")) : (unsigned)time(NULL));
+    srand(getenv("SUPERPANOPTYCUS_SEED") ? (unsigned)atoi(getenv("SUPERPANOPTYCUS_SEED")) : (unsigned)time(NULL));
     if (editorMode) { EditorMain(Canvas); return; }
     /* Alle Laufzeitdaten zuruecksetzen: unter Android bleibt der Prozess (und damit alle static-Variablen) nach dem
      * Beenden der Activity oft erhalten; alte Instanzen wuerden sonst als "Leichen" weiterlaufen und Slots belegen. */
@@ -394,16 +395,16 @@ void GameMain(void) {
     time_t lastSave = time(NULL);
     View view; ViewReset(&view);
     double lastTime0 = GetTimeSeconds();
-    if (getenv("PANOPTYCUS_OFFLINE") && !getenv("PANOPTYCUS_SIM")) gLoadedSaveTime = (long long)time(NULL) - atoll(getenv("PANOPTYCUS_OFFLINE"));   /* Test-Hook */
-    if (!getenv("PANOPTYCUS_SIM")) OfflineGrantPoints();
-    if (getenv("PANOPTYCUS_OFFCATCH") && !getenv("PANOPTYCUS_SIM")) OfflineCatchup(Canvas, &view, atof(getenv("PANOPTYCUS_OFFCATCH")));   /* Test-Hook */
-    if (getenv("PANOPTYCUS_TEST_ZOOM")) sscanf(getenv("PANOPTYCUS_TEST_ZOOM"), "%lf,%lf,%lf", &view.zoom, &view.u0, &view.v0);   /* Test-Hook: Startansicht */
+    if (getenv("SUPERPANOPTYCUS_OFFLINE") && !getenv("SUPERPANOPTYCUS_SIM")) gLoadedSaveTime = (long long)time(NULL) - atoll(getenv("SUPERPANOPTYCUS_OFFLINE"));   /* Test-Hook */
+    if (!getenv("SUPERPANOPTYCUS_SIM")) OfflineGrantPoints();
+    if (getenv("SUPERPANOPTYCUS_OFFCATCH") && !getenv("SUPERPANOPTYCUS_SIM")) OfflineCatchup(Canvas, &view, atof(getenv("SUPERPANOPTYCUS_OFFCATCH")));   /* Test-Hook */
+    if (getenv("SUPERPANOPTYCUS_TEST_ZOOM")) sscanf(getenv("SUPERPANOPTYCUS_TEST_ZOOM"), "%lf,%lf,%lf", &view.zoom, &view.u0, &view.v0);   /* Test-Hook: Startansicht */
     SetPauseCallback(SaveGame);                               /* App im Hintergrund (Android): sofort speichern */
 
     /* Test-Hooks (Umgebungsvariablen) */
-    if (getenv("PANOPTYCUS_OFFTEST")) {          /* Eichung der Offline-Näherung: "Heldenlevel,Karte,Sekunden" -> Näherung und volle Simulation vergleichen */
+    if (getenv("SUPERPANOPTYCUS_OFFTEST")) {          /* Eichung der Offline-Näherung: "Heldenlevel,Karte,Sekunden" -> Näherung und volle Simulation vergleichen */
         int L = 1, st = 0; double secs = 3600;
-        sscanf(getenv("PANOPTYCUS_OFFTEST"), "%d,%d,%lf", &L, &st, &secs);
+        sscanf(getenv("SUPERPANOPTYCUS_OFFTEST"), "%d,%d,%lf", &L, &st, &secs);
         NewGame();
         for (int i = 0; i < StageCount; i++) player.cleared[i] = 1;
         heroes[0].level = L; heroes[0].xp = 0; RecalcHero(0); heroes[0].hp = heroes[0].hpMax; HeroAutoAssignSkills(0);
@@ -428,7 +429,7 @@ void GameMain(void) {
         MapgenSetSync(0);
         return;
     }
-    if (getenv("PANOPTYCUS_SELFTEST")) {                  /* Shop, Verstärkung, Schriftrollen prüfen (Test-Hook) */
+    if (getenv("SUPERPANOPTYCUS_SELFTEST")) {                  /* Shop, Verstärkung, Schriftrollen prüfen (Test-Hook) */
         int bad = 0;
 #define T(c) do { if (!(c)) { printf("FAIL: %s\n", #c); bad++; } } while (0)
         char err[80];
@@ -507,14 +508,14 @@ void GameMain(void) {
         printf(bad ? "SELFTEST: %d FEHLER\n" : "SELFTEST OK\n", bad);
         return;
     }
-    if (getenv("PANOPTYCUS_SIM")) {                       /* nur simulieren, dann Statistik ausgeben */
-        long frames = atol(getenv("PANOPTYCUS_SIM"));
-        if (getenv("PANOPTYCUS_SIM_HEROES")) {
-            int n = atoi(getenv("PANOPTYCUS_SIM_HEROES"));
+    if (getenv("SUPERPANOPTYCUS_SIM")) {                       /* nur simulieren, dann Statistik ausgeben */
+        long frames = atol(getenv("SUPERPANOPTYCUS_SIM"));
+        if (getenv("SUPERPANOPTYCUS_SIM_HEROES")) {
+            int n = atoi(getenv("SUPERPANOPTYCUS_SIM_HEROES"));
             player.level = 100;
             for (int c = 1; c < n && c < CLASS_COUNT; c++) { int h = CreateHero(c); if (h >= 0) StartStage(h, 0, -1); }
         }
-        if (getenv("PANOPTYCUS_SIM_STAGE")) { int hs = FirstHero(); memset(player.cleared, 1, sizeof player.cleared); StartStage(hs, atoi(getenv("PANOPTYCUS_SIM_STAGE")), -1); heroes[hs].level = 100; RecalcHero(hs); heroes[hs].hp = heroes[hs].hpMax; }
+        if (getenv("SUPERPANOPTYCUS_SIM_STAGE")) { int hs = FirstHero(); memset(player.cleared, 1, sizeof player.cleared); StartStage(hs, atoi(getenv("SUPERPANOPTYCUS_SIM_STAGE")), -1); heroes[hs].level = 100; RecalcHero(hs); heroes[hs].hp = heroes[hs].hpMax; }
         for (long f = 0; f < frames; f++) {
             SimStep(); engineStep++;
             if (f % 36000 == 35999 || f == frames - 1) {
@@ -523,23 +524,27 @@ void GameMain(void) {
                 for (int h = 0; h < MAX_HEROES; h++) if (heroes[h].isHero)
                     printf("  %-14s Lv %3d  Karte %-24s Kisten %2d  Kills %lld  HP %.0f/%.0f\n", heroes[h].name, heroes[h].level,
                            heroes[h].stage >= 0 ? Stages[heroes[h].stage].name : "-", HeroChestTotal(h), heroes[h].kills, heroes[h].hp, heroes[h].hpMax);
-                if (getenv("PANOPTYCUS_SIM_VERBOSE")) for (int h = 0; h < MAX_HEROES; h++) if (heroes[h].isHero && heroes[h].inst >= 0) {
+                if (getenv("SUPERPANOPTYCUS_SIM_VERBOSE")) for (int h = 0; h < MAX_HEROES; h++) if (heroes[h].isHero && heroes[h].inst >= 0) {
                     int alive = 0; for (int m = 0; m < instances[heroes[h].inst].nMon; m++) alive += instances[heroes[h].inst].mon[m].alive;
-                    printf("    coll %d pathv %.1f\n", getMapCollision((int)heroes[h].x,(int)heroes[h].y), MapgenPathValue(heroes[h].x,heroes[h].y)); printf("    %s pos %.0f,%.0f wp %d/%d alive %d state %d walking %d retreat %d atk %d skill %d\n", heroes[h].name, heroes[h].x, heroes[h].y,
+                    printf("    coll %d tile %d\n", getMapCollision((int)heroes[h].x,(int)heroes[h].y), MapgenTileAt((int)heroes[h].x,(int)heroes[h].y)); printf("    %s pos %.0f,%.0f wp %d/%d alive %d state %d walking %d retreat %d atk %d skill %d\n", heroes[h].name, heroes[h].x, heroes[h].y,
                            heroes[h].waypoint, Templates[Stages[heroes[h].stage].tmpl].nNode, alive, instances[heroes[h].inst].state, heroes[h].walking, heroes[h].retreat, heroes[h].attacking, heroes[h].skilling);
                 }
             }
         }
         return;
     }
-    if (getenv("PANOPTYCUS_DEBUGKEYS") || (getenv("PANOPTYCUS_DEBUG") && atoi(getenv("PANOPTYCUS_DEBUG")))) gDebugFlag = 1;   /* Entwicklermodus per Umgebungsvariable */
-    if (getenv("PANOPTYCUS_SCREEN")) {
-        const char *sc = getenv("PANOPTYCUS_SCREEN");
+    if (getenv("SUPERPANOPTYCUS_WARP")) {                      /* Test-Hook: vor dem Anzeigen vorsimulieren (optional andere Karte) */
+        if (getenv("SUPERPANOPTYCUS_WARP_STAGE")) { int hs = FirstHero(); memset(player.cleared, 1, sizeof player.cleared); StartStage(hs, atoi(getenv("SUPERPANOPTYCUS_WARP_STAGE")), -1); heroes[hs].level = 100; RecalcHero(hs); heroes[hs].hp = heroes[hs].hpMax; }
+        for (long f = atol(getenv("SUPERPANOPTYCUS_WARP")); f > 0; f--) { SimStep(); engineStep++; }
+    }
+    if (getenv("SUPERPANOPTYCUS_DEBUGKEYS") || (getenv("SUPERPANOPTYCUS_DEBUG") && atoi(getenv("SUPERPANOPTYCUS_DEBUG")))) gDebugFlag = 1;   /* Entwicklermodus per Umgebungsvariable */
+    if (getenv("SUPERPANOPTYCUS_SCREEN")) {
+        const char *sc = getenv("SUPERPANOPTYCUS_SCREEN");
         if (!strcmp(sc, "hero")) screen = SCR_HERO;
         else if (sc[0] == 'm') { screen = SCR_MENU; menuTab = atoi(sc + 1); }
         else if (!strcmp(sc, "grid4")) { screen = SCR_GRID; player.activeLayout = LAYOUT_4X4; }
         else if (!strcmp(sc, "god")) screen = SCR_GOD;
-        if (getenv("PANOPTYCUS_DEBUGKEYS")) for (const char *k = getenv("PANOPTYCUS_DEBUGKEYS"); *k; k++) HandleKey(*k, &quit);
+        if (getenv("SUPERPANOPTYCUS_DEBUGKEYS")) for (const char *k = getenv("SUPERPANOPTYCUS_DEBUGKEYS"); *k; k++) HandleKey(*k, &quit);
     }
 
     while (!ShouldQuit() && !quit) {
@@ -591,8 +596,8 @@ void GameMain(void) {
         MapgenFrame();
         if (!heroes[activeHero].isHero) activeHero = FirstHero();
 
-        if (getenv("PANOPTYCUS_QUIT_AFTER") && now - lastTime0 > atof(getenv("PANOPTYCUS_QUIT_AFTER"))) quit = 1;   /* Test-Hook */
-        if (getenv("PANOPTYCUS_FPS")) { static int fr = 0; static double t0 = 0; static double simT = 0; fr++; if (now - t0 > 2) { fprintf(stderr, "fps %.1f  simacc %.1f  chunks pending %d mem %ld\n", fr / (now - t0), simAcc, MapgenPending(), (long)MapgenMemoryUsed()); fr = 0; t0 = now; } (void)simT; }
+        if (getenv("SUPERPANOPTYCUS_QUIT_AFTER") && now - lastTime0 > atof(getenv("SUPERPANOPTYCUS_QUIT_AFTER"))) quit = 1;   /* Test-Hook */
+        if (getenv("SUPERPANOPTYCUS_FPS")) { static int fr = 0; static double t0 = 0; static double simT = 0; fr++; if (now - t0 > 2) { fprintf(stderr, "fps %.1f  simacc %.1f  chunks pending %d mem %ld\n", fr / (now - t0), simAcc, MapgenPending(), (long)MapgenMemoryUsed()); fr = 0; t0 = now; } (void)simT; }
         /* ---- Zeichnen ---- */
         if (screen == SCR_GOD && !DebugMode()) screen = SCR_GRID;   /* God-View nur mit --debug */
         DrawOutput(Canvas);
@@ -612,7 +617,7 @@ void GameMain(void) {
             DrawNavBar(1);
         }
         if (gOffDialog) { uiMX = sMX; uiMY = sMY; uiClick = sCl; uiRClick = sRCl; uiDown = sDn; uiWheel = sWh; uiBlock = 0; uiClickUsed = 0; uiTipItem = NULL; OfflineDialog(&dlgKey); }
-        if (KeyHeldF1() || getenv("PANOPTYCUS_HELP")) DrawSkillHelp(heroes[activeHero].isHero ? heroes[activeHero].class : -1);
+        if (KeyHeldF1() || getenv("SUPERPANOPTYCUS_HELP")) DrawSkillHelp(heroes[activeHero].isHero ? heroes[activeHero].class : -1);
         DrawToast();
         UiDrawTooltip();
 
@@ -620,8 +625,10 @@ void GameMain(void) {
         DrawOutput(0);
         DrawImage(VoidBG, 0, 0, ww, wh);
         DrawImage(Canvas, rx, ry, zw, zh);
-        if (getenv("PANOPTYCUS_SHOT") && engineStep == atoi(getenv("PANOPTYCUS_SHOT"))) {
-            SaveScreenshot(getenv("PANOPTYCUS_SHOT_FILE") ? getenv("PANOPTYCUS_SHOT_FILE") : "shot.bmp");
+        static int shotDone = 0;
+        if (getenv("SUPERPANOPTYCUS_SHOT") && !shotDone && engineStep >= atoi(getenv("SUPERPANOPTYCUS_SHOT"))) {
+            shotDone = 1;
+            SaveScreenshot(getenv("SUPERPANOPTYCUS_SHOT_FILE") ? getenv("SUPERPANOPTYCUS_SHOT_FILE") : "shot.bmp");
         }
         FlipBuffers();
         engineStep++;

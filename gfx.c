@@ -4,10 +4,10 @@
 
 #include "raster.h"
 
-/* Entwicklungshilfe: PANOPTYCUS_GFXDUMP=<Ordner> schreibt jede erzeugte Grafik als .ppm (auf grauem Grund) */
+/* Entwicklungshilfe: SUPERPANOPTYCUS_GFXDUMP=<Ordner> schreibt jede erzeugte Grafik als .ppm (auf grauem Grund) */
 static void GfxDump(const Gfx *g) {
     static int n = 0;
-    const char *dir = getenv("PANOPTYCUS_GFXDUMP");
+    const char *dir = getenv("SUPERPANOPTYCUS_GFXDUMP");
     if (!dir) return;
     char path[512]; snprintf(path, sizeof path, "%s/g%02d.ppm", dir, n++);
     FILE *f = fopen(path, "wb"); if (!f) return;
@@ -22,89 +22,105 @@ static void GfxDump(const Gfx *g) {
 static int GfxToImage(Gfx *g) { GfxDump(g); int id = CreateImageFromPixels(g->w, g->h, g->px); GfxFree(g); return id; }
 
 /* ================================================================== */
-/* Heldenköpfe (Draufsicht, 256x256; die Nase liegt im Mittelpunkt,    */
-/* der Kopf darunter; Blick nach oben)                                 */
+/* Helden in Seitenansicht (256x256, Blick nach rechts; die Mitte der  */
+/* Textur ist die Körpermitte, Füße bei y = 200). back = Rückenansicht */
+/* beim Klettern.                                                      */
 /* ================================================================== */
 
 #define SKIN1 GC(255, 226, 196)
 #define SKIN2 GC(222, 178, 140)
 
-static void HeadBase(Gfx *g, int eyes) {
-    GfxEllipseO(g, 62, 192, 6, 12, 2.5, SKIN1, SKIN2);       /* Ohren */
-    GfxEllipseO(g, 194, 192, 6, 12, 2.5, SKIN1, SKIN2);
-    GfxEllipseO(g, 128, 192, 64, 58, 4, SKIN1, SKIN2);       /* Kopf */
-    if (eyes) for (int s = -1; s <= 1; s += 2) {
-        GfxEllipseO(g, 128 + s * 25, 154, 11, 7, 2.5, GC(255, 255, 255), GC(235, 235, 235));
-        GfxCircle(g, 128 + s * 25 + s * 1.5, 155, 4.5, GC(20, 20, 30), 1);
+static void HeroSideBody(Gfx *g, int cls, int back) {
+    static const unsigned int tunic[7][2] = {                                   /* hell, dunkel je Klasse */
+        { GC(168, 180, 198), GC(96, 106, 124) }, { GC(100, 132, 236), GC(48, 62, 150) }, { GC(100, 186, 92), GC(48, 104, 46) },
+        { GC(226, 132, 64), GC(140, 70, 30) }, { GC(92, 80, 118), GC(40, 34, 58) }, { GC(60, 188, 170), GC(24, 100, 92) }, { GC(255, 250, 236), GC(206, 194, 164) } };
+    unsigned int t1 = tunic[cls % 7][0], t2 = tunic[cls % 7][1];
+    /* Umhang */
+    if (cls == CLASS_Mage || cls == CLASS_Assassin || cls == CLASS_Priest || cls == CLASS_Archer) {
+        if (!back) { double c[8] = { 110, 116, 134, 116, 118, 184, 76, 178 }; GfxPoly(g, c, 4, t2, 1); }
+    }
+    GfxEllipseO(g, 128, 146, 30, 34, 4, t1, t2);                                /* Rumpf */
+    GfxRRect(g, 100, 158, 156, 170, 4, GC(84, 58, 32), 1);                      /* Gürtel */
+    GfxRRect(g, back ? 122 : 136, 157, back ? 134 : 150, 171, 2, GC(240, 200, 70), 1);
+    if (back && (cls == CLASS_Mage || cls == CLASS_Assassin || cls == CLASS_Priest || cls == CLASS_Archer)) { double c[8] = { 104, 118, 152, 118, 164, 184, 92, 184 }; GfxPoly(g, c, 4, t2, 1); }
+    if (back && cls == CLASS_Archer) { GfxLine(g, 108, 120, 146, 180, 14, GC(110, 74, 36)); for (int k = 0; k < 3; k++) GfxLine(g, 104 + k * 7, 122, 96 + k * 7, 98, 4, GC(230, 230, 230)); }
+
+    const double hx = 130, hy = 88;                                             /* Kopf */
+    if (cls == CLASS_Priest) { GfxRing(g, hx - 4, hy - 46, 30, 10, 6, GC(255, 214, 80), 0.9); }
+    GfxEllipseO(g, hx, hy, 34, 33, 4, SKIN1, SKIN2);
+    if (!back) {
+        GfxEllipseO(g, hx + 18, hy - 2, 7, 6, 2.5, GC(255, 255, 255), GC(235, 235, 235)); GfxCircle(g, hx + 20, hy - 1, 3.4, GC(20, 20, 30), 1);
+        GfxEllipseO(g, hx + 34, hy + 9, 6, 5, 2.5, SKIN1, SKIN2);               /* Nase */
+        GfxLine(g, hx + 14, hy + 20, hx + 26, hy + 19, 3, GC(120, 70, 60));
+        GfxEllipseO(g, hx - 8, hy + 6, 6, 9, 2.5, SKIN1, SKIN2);                /* Ohr */
+    }
+    switch (cls) {
+    case CLASS_Knight:
+        GfxEllipseO(g, hx - 2, hy - 8, 38, 36, 4, GC(176, 182, 194), GC(92, 98, 112));
+        if (!back) { GfxRRect(g, hx + 6, hy - 10, hx + 36, hy + 2, 4, GC(14, 14, 20), 1); GfxCircle(g, hx + 22, hy - 4, 3, GC(255, 244, 200), 1); }
+        GfxCapsule(g, hx + 6, hy - 44, hx - 40, hy - 20, 9, 5, GC(204, 44, 44), 1);
+        break;
+    case CLASS_Mage: {
+        double hat[8] = { hx - 36, hy - 14, hx + 32, hy - 18, hx - 14, hy - 76, hx - 30, hy - 66 };
+        GfxPoly(g, hat, 4, GC(88, 72, 190), 1);
+        GfxEllipseO(g, hx - 2, hy - 15, 46, 11, 3, GC(126, 104, 226), GC(58, 44, 150));
+        GfxLine(g, hx - 32, hy - 24, hx + 24, hy - 27, 7, GC(240, 200, 70));
+        break; }
+    case CLASS_Archer: {
+        double hood[10] = { hx + 26, hy - 22, hx - 4, hy - 42, hx - 40, hy - 14, hx - 46, hy + 24, hx - 18, hy + 6 };
+        GfxPoly(g, hood, 5, GC(94, 156, 74), 1);
+        if (back) GfxEllipseO(g, hx, hy - 2, 37, 36, 4, GC(94, 156, 74), GC(46, 90, 44));
+        GfxCapsule(g, hx - 6, hy - 38, hx - 36, hy - 58, 5, 2, GC(220, 60, 50), 1);
+        break; }
+    case CLASS_Warrior:
+        GfxEllipseO(g, hx - 2, hy - 16, 37, 27, 4, GC(212, 150, 66), GC(120, 78, 30));
+        GfxLine(g, hx - 36, hy - 14, hx + 33, hy - 14, 8, GC(200, 50, 40));
+        { double horn[8] = { hx - 6, hy - 28, hx + 8, hy - 36, hx + 26, hy - 62, hx + 24, hy - 38 }; GfxPoly(g, horn, 4, GC(238, 230, 205), 1); }
+        break;
+    case CLASS_Assassin:
+        GfxEllipseO(g, hx - 6, hy - 8, 39, 36, 4, GC(58, 58, 74), GC(20, 20, 30));
+        if (!back) { GfxRRect(g, hx + 2, hy - 10, hx + 33, hy + 5, 6, SKIN1, 1); GfxCircle(g, hx + 20, hy - 3, 4, GC(200, 20, 30), 1); GfxRRect(g, hx - 2, hy + 8, hx + 34, hy + 26, 8, GC(36, 36, 48), 1); }
+        GfxCapsule(g, hx - 24, hy + 26, hx - 52, hy + 44, 8, 3, GC(150, 30, 40), 1);
+        break;
+    case CLASS_Shaman: {
+        static const unsigned int col[3] = { GC(40, 190, 170), GC(235, 90, 60), GC(250, 210, 70) };
+        for (int k = 0; k < 6; k++) { double a = 3.14159 * (1.55 - 0.13 * k); GfxLeaf(g, hx - 4, hy - 20, hx - 4 + cos(a) * 62, hy - 20 + sin(a) * 52, 18, col[k % 3], GC(20, 40, 40)); }
+        GfxLine(g, hx - 32, hy - 18, hx + 32, hy - 18, 9, GC(240, 232, 210));
+        if (!back) { GfxLine(g, hx + 8, hy + 8, hx + 24, hy + 6, 3.5, GC(250, 250, 250)); }
+        break; }
+    case CLASS_Priest:
+    default:
+        GfxEllipseO(g, hx - 6, hy - 18, 35, 24, 4, GC(255, 252, 240), GC(214, 208, 190));
+        GfxRRect(g, hx - 10, hy - 38, hx - 2, hy - 8, 2, GC(240, 190, 60), 1); GfxRRect(g, hx - 18, hy - 28, hx + 6, hy - 20, 2, GC(240, 190, 60), 1);
+        break;
     }
 }
 
-static void HeadClass(Gfx *g, int cls) {
-    switch (cls) {
-    case CLASS_Knight:
-        HeadBase(g, 0);
-        GfxLine(g, 128, 176, 128, 250, 22, 0); GfxLine(g, 128, 176, 128, 250, 15, GC(200, 36, 36));         /* Helmbusch */
-        GfxEllipseO(g, 128, 196, 62, 56, 4, GC(176, 182, 194), GC(92, 98, 112));
-        GfxRRect(g, 84, 148, 172, 162, 6, GC(14, 14, 20), 1);                                               /* Visierschlitz */
-        for (int s = -1; s <= 1; s += 2) GfxCircle(g, 128 + s * 25, 155, 3.5, GC(255, 244, 200), 1);
-        GfxLine(g, 128, 168, 128, 244, 4, GC(60, 66, 80)); GfxLine(g, 96, 188, 96, 240, 2, GC(230, 235, 245));
-        GfxLine(g, 128, 168, 128, 244, 11, GC(204, 44, 44)); GfxLine(g, 128, 170, 128, 242, 3, GC(255, 120, 110));
-        break;
-    case CLASS_Mage:
-        HeadBase(g, 1);
-        GfxEllipseO(g, 128, 208, 70, 46, 4, GC(88, 72, 190), GC(36, 28, 110));                              /* Hutkrempe */
-        GfxEllipseO(g, 128, 208, 36, 28, 3, GC(126, 104, 226), GC(58, 44, 150));                            /* Spitze von oben */
-        GfxRing(g, 128, 208, 36, 28, 7, GC(240, 200, 70), 1);                                               /* Band */
-        GfxCircle(g, 128, 208, 6, GC(250, 230, 120), 1);
-        for (int k = 0; k < 5; k++) { double a = k * 1.2566 - 1.5708; GfxLine(g, 128, 208, 128 + cos(a) * 14, 208 + sin(a) * 14, 3, GC(250, 230, 120)); }
-        break;
-    case CLASS_Archer:
-        HeadBase(g, 1);
-        GfxEllipseO(g, 128, 218, 66, 42, 4, GC(94, 156, 74), GC(46, 90, 44));                               /* Kapuze */
-        GfxLine(g, 128, 190, 128, 258, 3, GC(34, 70, 34));
-        GfxCapsule(g, 176, 196, 212, 244, 5, 2, 0, 1); GfxCapsule(g, 176, 196, 212, 244, 3.5, 1.2, GC(220, 60, 50), 1);   /* Feder */
-        for (int k = 0; k < 4; k++) GfxLine(g, 180 + k * 8, 202 + k * 11, 192 + k * 8, 200 + k * 11, 2, GC(255, 255, 255));
-        break;
-    case CLASS_Warrior:
-        HeadBase(g, 1);
-        for (int s = -1; s <= 1; s += 2) {                                                                  /* Hörner */
-            double h[16] = { 128 + s * 62, 196, 128 + s * 98, 190, 128 + s * 112, 160, 128 + s * 104, 138,
-                             128 + s * 88, 172, 128 + s * 70, 176, 128 + s * 60, 180, 128 + s * 62, 196 };
-            GfxPoly(g, h, 8, 0, 1);
-            double h2[16]; for (int i = 0; i < 8; i++) { h2[2 * i] = 128 + (h[2 * i] - 128) * 0.96; h2[2 * i + 1] = h[2 * i + 1] + (i > 2 && i < 6 ? 1.5 : 0); }
-            GfxPoly(g, h2, 8, GC(238, 230, 205), 1);
-        }
-        GfxEllipseO(g, 128, 210, 58, 44, 4, GC(212, 150, 66), GC(120, 78, 30));                             /* Helmkappe */
-        GfxLine(g, 70, 178, 186, 178, 12, 0); GfxLine(g, 72, 178, 184, 178, 7, GC(200, 50, 40));            /* Stirnband */
-        GfxLine(g, 128, 186, 128, 252, 3, GC(90, 56, 20));
-        break;
-    case CLASS_Assassin:
-        HeadBase(g, 0);
-        GfxEllipseO(g, 128, 202, 64, 54, 4, GC(58, 58, 74), GC(20, 20, 30));                                /* Kapuze */
-        GfxRRect(g, 80, 144, 176, 168, 10, GC(238, 200, 166), 1);                                           /* Augenschlitz */
-        for (int s = -1; s <= 1; s += 2) { GfxEllipseO(g, 128 + s * 25, 156, 11, 5.5, 2, GC(255, 255, 255), GC(240, 240, 240)); GfxCircle(g, 128 + s * 25, 156, 4, GC(200, 20, 30), 1); }
-        GfxLine(g, 128, 170, 128, 252, 3, GC(10, 10, 16));
-        GfxCapsule(g, 150, 214, 190, 250, 7, 3, GC(150, 30, 40), 1);                                        /* Schalende */
-        break;
-    case CLASS_Shaman:
-        HeadBase(g, 1);
-        for (int s = -1; s <= 1; s += 2) { GfxLine(g, 128 + s * 36, 164, 128 + s * 22, 176, 4, GC(250, 250, 250)); GfxLine(g, 128 + s * 40, 172, 128 + s * 26, 184, 4, GC(250, 250, 250)); }
-        for (int k = 0; k < 9; k++) {                                                                       /* Federschmuck auf dem Hinterkopf */
-            double a = 3.14159 * (0.10 + 0.80 * k / 8.0), l = 54 + (k % 2) * 4;
-            unsigned int col[3] = { GC(40, 190, 170), GC(235, 90, 60), GC(250, 210, 70) };
-            GfxLeaf(g, 128, 190, 128 + cos(a) * l * 1.15, 190 + sin(a) * l, 22, col[k % 3], GC(20, 40, 40));
-        }
-        GfxEllipseO(g, 128, 196, 22, 12, 3, GC(240, 232, 210), GC(190, 180, 150));                          /* Knochenband */
-        break;
-    case CLASS_Priest:
-    default:
-        GfxRing(g, 128, 192, 74, 66, 9, GC(255, 214, 80), 0.55);                                            /* Heiligenschein */
-        GfxRing(g, 128, 192, 74, 66, 4, GC(255, 238, 150), 1);
-        HeadBase(g, 1);
-        GfxEllipseO(g, 128, 212, 56, 42, 4, GC(255, 252, 240), GC(214, 208, 190));                          /* Kappe */
-        GfxRRect(g, 120, 190, 136, 244, 3, GC(240, 190, 60), 1); GfxRRect(g, 100, 208, 156, 222, 3, GC(240, 190, 60), 1);
-        break;
-    }
+/* Bein (128x128, Drehpunkt in der Mitte, hängt nach unten) */
+static int GenLeg(void) {
+    Gfx g = GfxNew(128, 128);
+    GfxCapsule(&g, 64, 64, 64, 100, 12, 10, 0, 1); GfxCapsule(&g, 64, 64, 64, 100, 9, 7, GC(96, 84, 74), 1);
+    GfxRRect(&g, 52, 96, 84, 110, 6, 0, 1); GfxRRect(&g, 55, 99, 81, 107, 4, GC(122, 82, 44), 1);
+    return GfxToImage(&g);
+}
+
+/* links = gespiegelt */
+static int GenHeroSide(int cls, int back, int mirror) {
+    Gfx g = GfxNew(256, 256);
+    HeroSideBody(&g, cls, back);
+    if (mirror) for (int y = 0; y < 256; y++) for (int x = 0; x < 128; x++) { unsigned int t = g.px[y * 256 + x]; g.px[y * 256 + x] = g.px[y * 256 + 255 - x]; g.px[y * 256 + 255 - x] = t; }
+    return GfxToImage(&g);
+}
+
+/* Kiste (128x128, Boden bei y = 112), je Stufe eingefärbter Beschlag */
+static int GenChest(unsigned int trim) {
+    Gfx g = GfxNew(128, 128);
+    GfxRRect(&g, 18, 50, 110, 112, 8, 0, 1); GfxRRect(&g, 22, 70, 106, 108, 4, GC(150, 94, 44), 1);
+    GfxRRect(&g, 22, 54, 106, 68, 8, GC(182, 122, 60), 1);
+    GfxLine(&g, 24, 70, 104, 70, 6, trim);
+    for (int s = -1; s <= 1; s += 2) GfxLine(&g, 64 + s * 30, 56, 64 + s * 30, 106, 7, trim);
+    GfxRRect(&g, 55, 64, 73, 86, 4, 0, 1); GfxRRect(&g, 58, 67, 70, 83, 3, trim, 1); GfxCircle(&g, 64, 73, 3, 0, 1);
+    return GfxToImage(&g);
 }
 
 /* ================================================================== */

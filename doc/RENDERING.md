@@ -26,14 +26,14 @@ auf Servern, in virtuellen Maschinen, per X11-Weiterleitung – und **ohne Betri
 ## 2. Wann wird er benutzt?
 
 * Start mit `--software`,
-* Umgebungsvariable `PANOPTYCUS_SOFTWARE_RENDERING=1`,
-* `force_software = 1` in `panoptycus.conf`,
+* Umgebungsvariable `SUPERPANOPTYCUS_SOFTWARE_RENDERING=1`,
+* `force_software = 1` in `superpanoptycus.conf`,
 * automatisch, wenn die Hardware-Initialisierung fehlschlägt (Meldung auf stderr),
 * **immer** im UEFI-Port.
 
 Lässt sich SDL gar nicht initialisieren (kein Videotreiber), öffnet der Renderer das Fenster **direkt über X11**
 (`libX11` und `libXext` werden erst zur Laufzeit per `dlopen` geladen; nichts wird dazugelinkt; MIT-SHM wenn möglich,
-`PANOPTYCUS_NOSHM=1` schaltet es ab). Nicht zu verwechseln: `PANOPTYCUS_SOFTWARE=1` schaltet den *Software-Modus von SDL selbst*
+`SUPERPANOPTYCUS_NOSHM=1` schaltet es ab). Nicht zu verwechseln: `SUPERPANOPTYCUS_SOFTWARE=1` schaltet den *Software-Modus von SDL selbst*
 ein – das ist nur für Tests und etwa 10× langsamer.
 
 ## 3. Auslegung: Geschwindigkeit vor Optik
@@ -82,7 +82,7 @@ Arbeits-Threads verteilen.
 | `-1` (Standard) | halbe Anzahl der System-Threads (unter 2 → Sofort-Modus) |
 | `n ≥ 1` | feste Anzahl Arbeits-Threads (auch `1` = ein Arbeits-Thread) |
 
-`PANOPTYCUS_SW_THREADS=n` überschreibt die Einstellung (zum Messen).
+`SUPERPANOPTYCUS_SW_THREADS=n` überschreibt die Einstellung (zum Messen).
 
 **Messungen** (Ryzen 5900X, 12 Kerne/24 Threads, Tempel mit vielen Projektilen): Raster-Ansicht 1280×720: 0 Threads 3,9 fps →
 12 Threads 25 fps; Vollbild 1280×720: 18 → 105 fps; Vollbild 3840×2160: 12 → 40 fps. Mehr als etwa 12 Threads bringen nichts mehr.
@@ -94,12 +94,12 @@ der Renderer typisch rund **10× schneller**.
 Im UEFI-Port ([UEFI.md](UEFI.md)) gibt es **keine** SDL-Bibliothek. Der Renderer ist dort die *einzige* Zeichenquelle:
 `efi/sdl_wrapper_efi.c` ersetzt `sdl_wrapper.c` und reicht alles an `sdl_wrapper_sw.c` durch; der Renderer zeichnet in einen
 Schattenpuffer, den `efi_gfx.c` in den GOP-Framebuffer kopiert. Die Streifen-Threads laufen auf den **Hilfsprozessoren** (APs).
-Die wenigen Stellen mit `#ifdef PANOPTYCUS_UEFI` in `sdl_wrapper_sw.c` betreffen die Fensteroberfläche und Zeitfunktionen.
+Die wenigen Stellen mit `#ifdef SUPERPANOPTYCUS_UEFI` in `sdl_wrapper_sw.c` betreffen die Fensteroberfläche und Zeitfunktionen.
 
 ## 7. Testen
 
 * `make test-view` baut `tests/test_view.c` gegen den Wrapper (Zwei-Finger-Zoom, ohne Display).
 * `tests/test_sw.c` zeichnet eine Testszene (Skalieren, Tönung, Alpha, Drehung, Screen, Linien, Clip) und speichert sie als BMP;
-  einmal mit `0` (SDL-Renderer, `SDL_VIDEODRIVER=dummy PANOPTYCUS_SOFTWARE=1`) und einmal mit `1` (dieser Renderer) gestartet
+  einmal mit `0` (SDL-Renderer, `SDL_VIDEODRIVER=dummy SUPERPANOPTYCUS_SOFTWARE=1`) und einmal mit `1` (dieser Renderer) gestartet
   lassen sich die Bilder vergleichen: `test_sw <0|1> bild.png ausgabe.bmp` (von Hand bauen, kein Make-Ziel).
-* Ohne Fenster laufen alle Tests mit `SDL_VIDEODRIVER=dummy PANOPTYCUS_SOFTWARE=1`.
+* Ohne Fenster laufen alle Tests mit `SDL_VIDEODRIVER=dummy SUPERPANOPTYCUS_SOFTWARE=1`.

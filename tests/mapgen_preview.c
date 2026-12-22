@@ -22,8 +22,8 @@ int main(int argc, char **argv) {
     const char *pre = argc > 4 ? argv[4] : "/tmp/mg";
     LayoutConf c; memset(&c, 0, sizeof c);
     strcpy(c.name, "t"); c.style = style; c.seed = seed;
-    c.width = style ? 32768 : 16384; c.height = 32768; c.spacing = 2400; c.spineNodes = 40; c.branches = 20; c.branchMin = 2; c.branchMax = 6; c.density = 3; c.tourBranches = 0; c.plazas = 8;
-    if (argc > 14) { c.width = atoi(argv[5]); c.height = atoi(argv[6]); c.spacing = atoi(argv[7]); c.spineNodes = atoi(argv[8]); c.branches = atoi(argv[9]); c.branchMin = atoi(argv[10]); c.branchMax = atoi(argv[11]); c.density = atof(argv[12]); c.tourBranches = atoi(argv[13]); c.plazas = atoi(argv[14]); }
+    c.width = style ? 32768 : 24576; c.height = 6144; c.spacing = 768; c.spineNodes = 60; c.branches = 20; c.branchMin = 2; c.branchMax = 6; c.monsters = 300; c.minibosses = 3; c.densityMul = 1; c.tourBranches = 0; c.plazas = 8;
+    if (argc > 14) { c.width = atoi(argv[5]); c.height = atoi(argv[6]); c.spacing = atoi(argv[7]); c.spineNodes = atoi(argv[8]); c.branches = atoi(argv[9]); c.branchMin = atoi(argv[10]); c.branchMax = atoi(argv[11]); c.monsters = atoi(argv[12]); c.tourBranches = atoi(argv[13]); c.plazas = atoi(argv[14]); }
     clock_t t0 = clock();
     MapLayout *L = MapgenBuildLayout(&c);
     if (!L) { puts("layout failed"); return 1; }

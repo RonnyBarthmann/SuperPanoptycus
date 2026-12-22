@@ -10,7 +10,7 @@
         android:shortcutLongLabel="@string/shortcut_editor_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="de.ronnybarthmann.panoptycus"
-            android:targetClass="de.ronnybarthmann.panoptycus.EditorActivity" />
+            android:targetPackage="de.ronnybarthmann.superpanoptycus"
+            android:targetClass="de.ronnybarthmann.superpanoptycus.EditorActivity" />
     </shortcut>
 </shortcuts>

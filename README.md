@@ -1,9 +1,14 @@
-# Panoptycus
+# SuperPanoptycus
 
 > **Hinweis:** Dieser Fork von [IdleManager](https://github.com/RonnyBarthmann/IdleManager) ist **stark KI-generiert**
 > („vibe-coded“, aufbauend auf einer nicht vibe-codierten Basis). Näheres steht in [CONTRIBUTORS](CONTRIBUTORS).
 
-**Panoptycus** ist ein **Idle-RPG-Manager** in C11 mit SDL2, im Stil von „Panoptyca“: Mehrere Helden laufen im **Autopilot** durch
+> **SuperPanoptycus** ist die **Sidescroller-Variante** von Panoptycus: gleiche Helden, Items und Spielstände, aber die Karten
+> sind Seitenansichten mit Etagen, Leitern, Seilen, Höhlen und Geheimräumen, und Kisten liegen in der Karte.
+> Spielstand übernehmen: `panoptycus.dat` nach `superpanoptycus.dat` in den Ordner `superpanoptycus` **kopieren**
+> (Linux: `~/.local/share/superpanoptycus/`).
+
+**SuperPanoptycus** ist ein **Idle-RPG-Manager** in C11 mit SDL2, im Stil von „Panoptyca“: Mehrere Helden laufen im **Autopilot** durch
 zur Laufzeit erzeugte Karten, besiegen Monster, sammeln Kisten und werden durch Ausrüstung, Herstellen und Tränke stärker.
 Das Projekt ist zugleich eine **technische Spielwiese**: Es gibt keine Bilddateien (alle Grafiken und Karten werden berechnet),
 einen **Software-Renderer mit Streifen-Threads** und Ports für **Android** und **UEFI** (bootbar ohne Betriebssystem).
@@ -14,7 +19,7 @@ einen **Software-Renderer mit Streifen-Threads** und Ports für **Android** und 
 
 ```
 sudo apt-get install -y build-essential pkg-config libsdl2-dev libsdl2-image-dev zlib1g-dev   # Debian/Ubuntu
-make -j"$(nproc)" && ./panoptycus
+make -j"$(nproc)" && ./superpanoptycus
 ```
 
 Fertige Pakete (Linux, Windows, Android-APK, UEFI-ISO) baut GitHub Actions bei jedem Push (Reiter *Actions*, Artifacts).
@@ -29,7 +34,7 @@ Alle Befehle und weitere Plattformen: [doc/COMPILE.md](doc/COMPILE.md).
 * **10 Kapitel** (Level 1–100), je 10 Karten, dazu 10 Tempel und 10 Ruinen; Zwischenbosse und Endbosse.
 * **Offline-Punkte:** für die Zeit, in der das Spiel aus war, gibt es Punkte (60 je Stunde, bis 36 h je Abwesenheit, höchstens 3000). Im Reiter *Offline* tauscht man sie gegen eine Stunde Schriftrollen-Wirkung oder eine Stunde nachgeholten Fortschritt.
 * Ansichten: Vollbild pro Held, 2×2-Raster mit 4 speicherbaren Anordnungen, Menü-Reiter (Helden, Inventar, Herstellen, Shop, Karten, Einstellungen).
-* Balancing vollständig in lesbaren Textdateien (`data/*.dat`, `panoptycus.conf`); Basis: [doc/Strength.ods](doc/Strength.ods).
+* Balancing vollständig in lesbaren Textdateien (`data/*.dat`, `superpanoptycus.conf`); Basis: [doc/Strength.ods](doc/Strength.ods).
 
 Spielanleitung: **[doc/MANUAL.md](doc/MANUAL.md)**.
 
@@ -38,7 +43,7 @@ Spielanleitung: **[doc/MANUAL.md](doc/MANUAL.md)**.
 * **Alles prozedural:** Helden, Monster, Symbole (`gfx.c`, `fx.c`, `ui.c` mit `raster.c`) und die Karten (`mapgen.c`) werden beim Start bzw.
   während des Spiels erzeugt. Kartenstücke (Chunks, Standard 512 × 512) entstehen in Hintergrund-Threads innerhalb einer Speichergrenze
   und sind reine Funktionen der Koordinaten ([doc/MAPGEN.md](doc/MAPGEN.md)).
-* **Autopilot:** Wegbaum mit Backtracking, Ausweichen, Festhänge-Schutz und Watchdog; Skill- und Trank-Regeln; einfache Monster-KI
+* **Autopilot:** Wegbaum mit Backtracking, Wegfindung mit Springen und Klettern, Watchdog; Skill- und Trank-Regeln; Monster-KI je Typ
   ([doc/AUTOPILOT.md](doc/AUTOPILOT.md)).
 * **Ein Wrapper für alles:** Das Spiel kennt nur `sdl_wrapper.h`. Dahinter liegt entweder SDL mit GPU oder der **Software-Renderer**
   (`sdl_wrapper_sw.c`: Nearest-Neighbor, SWAR-Blending, Befehlsliste, Streifen-Threads; läuft auch direkt über X11 und im UEFI-Port)
@@ -50,37 +55,37 @@ Spielanleitung: **[doc/MANUAL.md](doc/MANUAL.md)**.
 ## Start und Parameter
 
 ```
-./panoptycus [Parameter]
+./superpanoptycus [Parameter]
 ```
 
 | Parameter | Wirkung |
 |---|---|
 | `--help`, `-h`, `/?` | Hilfe anzeigen und beenden (ein unbekannter Parameter zeigt „Unbekannter Parameter“ und die Hilfe) |
-| `--local`, `--portable` | Einstellungen und Spielstand im Ordner `data/` statt im Benutzerverzeichnis (auch `panoptycus-portable.sh` / `.bat`) |
+| `--local`, `--portable` | Einstellungen und Spielstand im Ordner `data/` statt im Benutzerverzeichnis (auch `superpanoptycus-portable.sh` / `.bat`) |
 | `--software` | Software-Renderer erzwingen (kein GPU-Renderer nötig) |
 | `--debug` | Entwicklermodus: zusätzliche Einstellungen (Sichtweite, Spielgeschwindigkeit, Autospeichern, Wandkollision), das 4×4-Raster (alle 16 Plätze) und die **God-View** (freie Kamera, siehe [doc/MANUAL.md](doc/MANUAL.md#entwicklermodus---debug)) |
 | `--editor` | **Savegame-Editor** ([doc/EDITOR.md](doc/EDITOR.md)); mit `--touch` Touch-Bedienung (Slots markieren + set/get) |
 | `--livemap`, `--mapview` | **Live-Vorschau** zum Entwerfen von `[layout]`-Blöcken ([doc/MAPGEN.md](doc/MAPGEN.md)) |
 | `--dumpmaps [Ordner]` | alle Karten in allen Variationen als PNG ausgeben (ohne Fenster) |
 
-Parameter lassen sich kombinieren (z. B. `./panoptycus --editor --local`). Hilfreiche **Umgebungsvariablen** (vollständige Liste in
+Parameter lassen sich kombinieren (z. B. `./superpanoptycus --editor --local`). Hilfreiche **Umgebungsvariablen** (vollständige Liste in
 [doc/CONFIG.md](doc/CONFIG.md)):
 
 | Variable | Wirkung |
 |---|---|
-| `PANOPTYCUS_SOFTWARE_RENDERING=1` | wie `--software` |
-| `PANOPTYCUS_SW_THREADS=n` | Zahl der Render-Threads des Software-Renderers (0 = aus, −1 = halbe Thread-Zahl) |
-| `PANOPTYCUS_NOSHM=1` | beim direkten X11-Fenster kein MIT-SHM |
-| `PANOPTYCUS_FPS=1` | Bildrate und Kartenstatistik auf stderr |
+| `SUPERPANOPTYCUS_SOFTWARE_RENDERING=1` | wie `--software` |
+| `SUPERPANOPTYCUS_SW_THREADS=n` | Zahl der Render-Threads des Software-Renderers (0 = aus, −1 = halbe Thread-Zahl) |
+| `SUPERPANOPTYCUS_NOSHM=1` | beim direkten X11-Fenster kein MIT-SHM |
+| `SUPERPANOPTYCUS_FPS=1` | Bildrate und Kartenstatistik auf stderr |
 
 Dateien und Pfade:
 
 | Datei | normal (Linux) | mit `--local` |
 |---|---|---|
-| Einstellungen | `~/.config/panoptycus/panoptycus.conf` | `data/panoptycus.conf` |
-| Spielstand | `~/.local/share/panoptycus/panoptycus.dat` | `data/panoptycus.dat` |
+| Einstellungen | `~/.config/superpanoptycus/superpanoptycus.conf` | `data/superpanoptycus.conf` |
+| Spielstand | `~/.local/share/superpanoptycus/superpanoptycus.dat` | `data/superpanoptycus.dat` |
 
-Unter Windows liegen beide Dateien in `%APPDATA%\panoptycus`. Fehlt `panoptycus.conf`, wird sie aus `data/panoptycus.default.conf` angelegt.
+Unter Windows liegen beide Dateien in `%APPDATA%\superpanoptycus`. Fehlt `superpanoptycus.conf`, wird sie aus `data/superpanoptycus.default.conf` angelegt.
 
 ## Wichtigste Tasten
 
@@ -92,7 +97,7 @@ Unter Windows liegen beide Dateien in `%APPDATA%\panoptycus`. Fehlt `panoptycus.
 | Datei | Inhalt |
 |---|---|
 | [doc/MANUAL.md](doc/MANUAL.md) | Handbuch für Spieler: Ziel, Klassen, Skills, Items, Shop, Kapitel, Bedienung |
-| [doc/CONFIG.md](doc/CONFIG.md) | `panoptycus.conf` Zeile für Zeile, Datendateien, Parameter, Umgebungsvariablen |
+| [doc/CONFIG.md](doc/CONFIG.md) | `superpanoptycus.conf` Zeile für Zeile, Datendateien, Parameter, Umgebungsvariablen |
 | [doc/EDITOR.md](doc/EDITOR.md) | Savegame-Editor: Ansichten, Editor-Slot, Bedienung |
 | [doc/COMPILE.md](doc/COMPILE.md) | alle Make-Ziele, Abhängigkeiten (Debian/Ubuntu-Einzeiler) |
 | [doc/SOURCECODE.md](doc/SOURCECODE.md) | Quellcode-Überblick: Dateien, feste Werte, Orientierung |

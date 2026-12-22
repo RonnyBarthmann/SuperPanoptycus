@@ -1,4 +1,4 @@
-package de.ronnybarthmann.panoptycus;
+package de.ronnybarthmann.superpanoptycus;
 
 import android.app.ActivityManager;
 import android.content.Context;

@@ -1,8 +1,8 @@
-# Panoptycus – Handbuch für Spieler
+# SuperPanoptycus – Handbuch für Spieler
 
-## 1. Was ist Panoptycus?
+## 1. Was ist SuperPanoptycus?
 
-Panoptycus ist ein **Idle-RPG**: Sie stellen Helden zusammen, rüsten sie aus – und sie kämpfen sich von selbst (per
+SuperPanoptycus ist ein **Idle-RPG**: Sie stellen Helden zusammen, rüsten sie aus – und sie kämpfen sich von selbst (per
 **Autopilot**) durch Karten voller Monster. Sie greifen nur ein, wenn Sie wollen. Mit jedem Sieg gibt es Erfahrung, Gold und
 **Kisten** mit Ausrüstung und Material. Daraus stellen Sie bessere Waffen und Rüstung her, verbessern sie und schicken die
 Helden in schwerere Karten. Das Spiel läuft auch weiter, während Sie nicht hinsehen – und rechnet die Zeit, die Sie
@@ -17,7 +17,7 @@ Alle Grafiken und Karten werden vom Spiel selbst erzeugt; es gibt keine Bilddate
 
 ## 2. Erste Schritte
 
-Starten Sie `./panoptycus` (Windows: `panoptycus.exe`). Sie beginnen mit **einem Helden** und etwas Gold und Material
+Starten Sie `./superpanoptycus` (Windows: `superpanoptycus.exe`). Sie beginnen mit **einem Helden** und etwas Gold und Material
 (`start_gold`, `start_material`). Der Held läuft schon im Autopilot. Mit **Tab** wechseln Sie die Ansichten.
 
 * **Mausklick** auf die Karte = dorthin laufen (gedrückt halten = weiterlaufen); Klick auf ein Monster = angreifen. Der Autopilot pausiert dabei kurz.
@@ -115,7 +115,7 @@ Kegel, Dash, Kette (springt zwischen Gegnern), Regen (Einschläge im Umkreis), K
 
 Alles hat eine von **6 Seltenheitsstufen** mit durchgehender Farbe:
 
-| Stufe | Farbe | Kistenchance pro Kill | Waffen/Rüstungen je Klasse | Shop ab Spielerlevel |
+| Stufe | Farbe | Kistenchance pro Monster | Waffen/Rüstungen je Klasse | Shop ab Spielerlevel |
 |---|---|---|---|---|
 | Normal | grau | 1 : 10 | 7 (Held-Level 0–25) | 0 |
 | Magisch | blau | 1 : 100 | 5 (20–50) | 8 |
@@ -171,9 +171,10 @@ Gold und Material werden zum Verstärken **nicht** mehr gebraucht. Steine bekomm
 
 ## 6. Kisten, Herstellen, Zerlegen, Shop
 
-* **Kisten:** Jedes besiegte Monster würfelt je Stufe (`monster_chest_rolls`) auf die Kistenchance. Kisten liegen auf der Karte; ein
-  Held sammelt sie ein (Taste `g` / `f` oder automatisch beim Drüberlaufen). Jeder Held trägt höchstens
-  `chest_base_capacity` (10) **plus** Beutel und Brustrüstung; ist er voll, **geht die Kiste verloren**. In der Kiste ist mit
+* **Kisten:** Kisten **liegen in der Karte** verteilt (auch in Abzweigen und Geheimräumen). Ihre Zahl entspricht der alten
+  Beute-Wahrscheinlichkeit: je Monster `monster_chest_rolls` Würfe auf die Kistenchance der Stufe (1 : 10 normal, 1 : 100
+  magisch …). Man sammelt sie durch Berühren ein. Bei jedem neuen Durchlauf werden sie neu verteilt. Die Kistenkapazität ist
+  `chest_base_capacity` (10) **plus** Beutel und Brustrüstung; ist der Rucksack voll, **bleibt die Kiste liegen**. In der Kiste ist mit
   `chest_item_percent` (10 %) ein Item, sonst Material: Normal 1× Eisen, Magisch 1× Stahl, Selten 1× Platin, Einzigartig 1× Mithril, Boss 10× Mithril, Legendär 100× Mithril.
   **Auto-Zerlegen:** Der Knopf *Auto-Zerlegen* (Inventar, neben „Alle Kisten einsammeln“) öffnet eine Auswahl der Stufen, deren Ausrüstung beim Öffnen von Kisten (Taste `g` / `f`, Knopf *Einsammeln*) sofort zerlegt wird; Material, Steine und Gold landen direkt im Inventar. Die Auswahl steht im Spielstand.
 * **Herstellen:** Ein Rezept wird durch Klick auf die ganze Zeile gewählt. Über „Herstellen“ steht eine Mengenzeile `max | +10 | − Zahl + | −10 | 0`; „max“ = so viele, wie Material, Gold und freie Inventarplätze erlauben. Die Rezepte stehen in `data/craft.dat`; je Rezept ein Stapel Material (oder Verstärkungssteine) plus Gold. Die Rezepte gelten für alle Heldenklassen bzw. alle Rüstungsteile gleich.
@@ -243,12 +244,12 @@ Wege sind 5 m breit. Mit dem Schalter „Nur Hauptweg“ ignoriert der Held die 
 ## 9. Speichern, Dateien
 
 Das Spiel speichert automatisch (`autosave_seconds`, 30 s), beim Beenden und (Android) beim Wechsel in den Hintergrund.
-Pfade für Spielstand und Einstellungen: [CONFIG.md](CONFIG.md). Mit `--local` (oder `panoptycus-portable.sh`/`.bat`) liegt alles
+Pfade für Spielstand und Einstellungen: [CONFIG.md](CONFIG.md). Mit `--local` (oder `superpanoptycus-portable.sh`/`.bat`) liegt alles
 neben dem Programm im Ordner `data/`.
 
 ### Savegame-Editor
 
-`./panoptycus --editor` (Spiel dabei **nicht** laufen lassen; vorher entsteht `panoptycus.dat.bak`):
+`./superpanoptycus --editor` (Spiel dabei **nicht** laufen lassen; vorher entsteht `superpanoptycus.dat.bak`):
 
 * **Helden:** alle 16 Plätze mit Ausrüstung; Klick auf das Klassensymbol öffnet Level, EP, Name, Karte, Kisten, Skills.
 * **Spieler:** Inventar (168 Slots), „Spieler-Daten“ (Gold, Diamanten, Level, EP, Schriftrollen-Endzeiten, Anordnungen, geschaffte Karten, Shop-Limits).
@@ -258,7 +259,7 @@ neben dem Programm im Ordner `data/`.
 
 ## 10. Entwicklermodus (`--debug`)
 
-Mit `--debug` (oder `debug = 1` in `panoptycus.conf`) kommen hinzu:
+Mit `--debug` (oder `debug = 1` in `superpanoptycus.conf`) kommen hinzu:
 
 * **Einstellungen:** Sichtweite, Spielgeschwindigkeit, Autospeichern und die Wandkollision (`collision`, 0 = Helden laufen durch Wände).
 * **4×4-Raster:** eine fünfte Anordnung unter dem Raster mit allen 16 Heldenplätzen (Platz n = Held n).

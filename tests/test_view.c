@@ -1,5 +1,5 @@
 /* Test der Zwei-Finger-Zoom-Geste (Wrapper + view.h), ohne Display:
- *   SDL_VIDEODRIVER=dummy PANOPTYCUS_SOFTWARE=1 ./tests/bin/test_view */
+ *   SDL_VIDEODRIVER=dummy SUPERPANOPTYCUS_SOFTWARE=1 ./tests/bin/test_view */
 #include <SDL.h>
 #include <stdio.h>
 #include <math.h>

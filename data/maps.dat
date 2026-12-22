@@ -1,9 +1,10 @@
-# Panoptycus - maps.dat
+# SuperPanoptycus - maps.dat
 # Kapitel, Karten, Tempel und Ruinen. (Menschenlesbar; Kommentare mit #.)
 #
 # AUFBAU
-#   [layout]   Ein Kartenlayout: Das Wegenetz (500 Pixel breite Pfade) wird beim Start aus diesen Werten
-#              erzeugt, ebenso Startpunkt, Wegpunkte des Autopiloten und die Monster-Positionen.
+#   [layout]   Ein Kartenlayout: Eine Sidescroller-Karte aus Kacheln (64 Pixel) mit Etagen, Leitern, Seilen,
+#              Hallen und Geheimräumen wird beim Start aus diesen Werten erzeugt, ebenso Startpunkt, Weg des
+#              Autopiloten, Monster-Positionen und Kistenplätze.
 #              style = field: Geschichts-Karte. Jedes Kapitel besteht aus ALLEN field-Layouts in dieser
 #                       Reihenfolge (10 field-Layouts = 10 Karten je Kapitel).
 #              style = temple / ruins: das Layout (das jeweils erste seiner Art) für die Tempel bzw. Ruinen.
@@ -12,8 +13,8 @@
 #              die Welt wird von Kapitel zu Kapitel zerstörter; Tempel/Ruinen werden mit der Nummer dunkler.
 #   [chapter]  Ein Kapitel. Die Karten eines Kapitels wachsen linear von level_first (erste Karte) bis
 #              level_last (letzte Karte) im Monster-Level. Anzahl Kapitel = Anzahl [chapter]-Abschnitte.
-#   [temple]   Tempel: zähe Gegner (Faktoren in panoptycus.conf: temple_*). Anzahl = Anzahl [temple]-Abschnitte.
-#   [ruins]    Ruinen: harte Gegner (panoptycus.conf: ruins_*).
+#   [temple]   Tempel: zähe Gegner (Faktoren in superpanoptycus.conf: temple_*). Anzahl = Anzahl [temple]-Abschnitte.
+#   [ruins]    Ruinen: harte Gegner (superpanoptycus.conf: ruins_*).
 #
 # SCHLÜSSEL in [chapter]
 #   name         Name des Kapitels
@@ -28,15 +29,17 @@
 # SCHLÜSSEL in [layout]
 #   name           interner Name (nur zur Orientierung)
 #   style          field, temple oder ruins
-#   width, height  Größe der Karte in Pixeln (100 Pixel = 1 Meter, mindestens 4096, höchstens 101888)
-#   seed           Startwert des Zufalls (anderer Wert = anderes Wegenetz)
-#   spacing        Abstand der Wegknoten (Pixel, mindestens 1000): kleiner = engeres, verwinkelteres Netz
-#   spine_nodes    Länge des Hauptwegs vom Start bis zum Boss (in Knoten)
-#   branches       Anzahl der Seitengassen (Sackgassen und Schleifen, mit Zwischenbossen an manchen Enden)
-#   branch_min, branch_max   Länge der Seitengassen in Knoten
-#   density        Monster je 1000 Pixel Weg (wird mit monster_density aus panoptycus.conf multipliziert)
-#   tour_branches  1 = der Autopilot läuft auch alle Seitengassen ab, 0 = nur den Hauptweg
-#   plazas         zusätzliche Plätze (große runde Flächen)
+#   width, height  Größe der Karte in Pixeln (100 Pixel = 1 Meter; Breite mind. 4096, Höhe mind. 2048, höchstens 101888)
+#   seed           Startwert des Zufalls (anderer Wert = andere Karte)
+#   spacing        Breite eines Raums in Pixeln (mindestens 512)
+#   spine_nodes    Länge des Hauptwegs vom Start bis zum Boss (in Räumen)
+#   branches       Anzahl der Abzweige
+#   branch_min, branch_max   Länge der Abzweige in Räumen
+#   monsters       Anzahl normaler Monster (wird mit monster_density aus superpanoptycus.conf multipliziert)
+#   minibosses     Anzahl Zwischenbosse
+#   secrets        Geheimräume hinter Scheinwänden
+#   tour_branches  1 = der Autopilot läuft auch alle Abzweige ab, 0 = nur den Hauptweg
+#   plazas         hohe Hallen mit Galerie
 #   Das Level-Ende wird durch den Tod des Bosses am Ende des Hauptwegs ausgelöst.
 
 [chapter]
@@ -226,179 +229,203 @@ after_chapter = 10
 [layout]
 name = Grenzpfad
 style = field
-width = 12288
-height = 8192
+width = 24576
+height = 4096
 seed = 1001
-spacing = 2800
-spine_nodes = 30
-branches = 10
+spacing = 768
+spine_nodes = 44
+branches = 18
 branch_min = 2
 branch_max = 5
-density = 3.0
-tour_branches = 0
-plazas = 6
+monsters = 108
+minibosses = 2
+secrets = 6
+tour_branches = 1
+plazas = 8
 
 [layout]
 name = Heckenweg
 style = field
-width = 12288
-height = 8192
+width = 24576
+height = 4096
 seed = 1038
-spacing = 2700
-spine_nodes = 32
-branches = 12
+spacing = 768
+spine_nodes = 46
+branches = 20
 branch_min = 2
 branch_max = 5
-density = 3.2
-tour_branches = 0
-plazas = 7
+monsters = 110
+minibosses = 1
+secrets = 7
+tour_branches = 1
+plazas = 9
 
 [layout]
 name = Marktgassen
 style = field
-width = 12288
-height = 8192
+width = 24576
+height = 4096
 seed = 1075
-spacing = 2600
-spine_nodes = 34
-branches = 14
+spacing = 768
+spine_nodes = 48
+branches = 22
 branch_min = 2
 branch_max = 5
-density = 3.4
-tour_branches = 0
-plazas = 8
+monsters = 155
+minibosses = 1
+secrets = 8
+tour_branches = 1
+plazas = 10
 
 [layout]
 name = Flussbiegung
 style = field
-width = 12288
-height = 12288
+width = 24576
+height = 6144
 seed = 1112
-spacing = 2600
-spine_nodes = 36
-branches = 16
+spacing = 768
+spine_nodes = 68
+branches = 26
 branch_min = 2
-branch_max = 5
-density = 3.6
-tour_branches = 0
-plazas = 9
-
-[layout]
-name = Steinbruch
-style = field
-width = 12288
-height = 12288
-seed = 1149
-spacing = 2500
-spine_nodes = 38
-branches = 18
-branch_min = 2
-branch_max = 5
-density = 3.8
-tour_branches = 0
-plazas = 10
-
-[layout]
-name = Windungen
-style = field
-width = 12288
-height = 12288
-seed = 1186
-spacing = 2500
-spine_nodes = 40
-branches = 20
-branch_min = 2
-branch_max = 7
-density = 4.0
-tour_branches = 0
-plazas = 11
-
-[layout]
-name = Schlangenpass
-style = field
-width = 16384
-height = 12288
-seed = 1223
-spacing = 2400
-spine_nodes = 42
-branches = 24
-branch_min = 2
-branch_max = 7
-density = 4.2
-tour_branches = 1
-plazas = 12
-
-[layout]
-name = Labyrinth der Gassen
-style = field
-width = 16384
-height = 12288
-seed = 1260
-spacing = 2400
-spine_nodes = 44
-branches = 28
-branch_min = 2
-branch_max = 7
-density = 4.4
-tour_branches = 1
-plazas = 13
-
-[layout]
-name = Der lange Marsch
-style = field
-width = 16384
-height = 12288
-seed = 1297
-spacing = 2400
-spine_nodes = 46
-branches = 32
-branch_min = 2
-branch_max = 7
-density = 4.6
+branch_max = 6
+monsters = 300
+minibosses = 2
+secrets = 9
 tour_branches = 1
 plazas = 14
 
 [layout]
-name = Letzter Weg
+name = Steinbruch
 style = field
-width = 16384
-height = 16384
-seed = 1334
-spacing = 2400
-spine_nodes = 48
-branches = 36
+width = 24576
+height = 6144
+seed = 1149
+spacing = 768
+spine_nodes = 74
+branches = 28
 branch_min = 2
-branch_max = 7
-density = 5.0
+branch_max = 6
+monsters = 300
+minibosses = 3
+secrets = 10
 tour_branches = 1
 plazas = 15
 
 [layout]
+name = Windungen
+style = field
+width = 24576
+height = 6144
+seed = 1186
+spacing = 768
+spine_nodes = 80
+branches = 30
+branch_min = 2
+branch_max = 6
+monsters = 320
+minibosses = 3
+secrets = 11
+tour_branches = 1
+plazas = 16
+
+[layout]
+name = Schlangenpass
+style = field
+width = 32768
+height = 6144
+seed = 1223
+spacing = 768
+spine_nodes = 98
+branches = 34
+branch_min = 2
+branch_max = 6
+monsters = 445
+minibosses = 4
+secrets = 12
+tour_branches = 1
+plazas = 18
+
+[layout]
+name = Labyrinth der Gassen
+style = field
+width = 32768
+height = 6144
+seed = 1260
+spacing = 768
+spine_nodes = 104
+branches = 36
+branch_min = 2
+branch_max = 6
+monsters = 420
+minibosses = 5
+secrets = 12
+tour_branches = 1
+plazas = 20
+
+[layout]
+name = Der lange Marsch
+style = field
+width = 32768
+height = 6144
+seed = 1297
+spacing = 768
+spine_nodes = 110
+branches = 38
+branch_min = 2
+branch_max = 6
+monsters = 465
+minibosses = 4
+secrets = 13
+tour_branches = 1
+plazas = 22
+
+[layout]
+name = Letzter Weg
+style = field
+width = 32768
+height = 8192
+seed = 1334
+spacing = 768
+spine_nodes = 140
+branches = 48
+branch_min = 2
+branch_max = 7
+monsters = 715
+minibosses = 8
+secrets = 16
+tour_branches = 1
+plazas = 28
+
+[layout]
 name = Tempel der Ewigkeit
 style = temple
-width = 32768
-height = 24576
+width = 65536
+height = 12288
 seed = 7001
-spacing = 3000
-spine_nodes = 160
-branches = 70
+spacing = 768
+spine_nodes = 380
+branches = 110
 branch_min = 2
 branch_max = 8
-density = 5.0
+monsters = 2010
+minibosses = 15
+secrets = 30
 tour_branches = 1
-plazas = 40
+plazas = 70
 
 [layout]
 name = Ruinen von Aeterna
 style = ruins
-width = 24576
-height = 32768
+width = 49152
+height = 16384
 seed = 9001
-spacing = 3000
-spine_nodes = 160
-branches = 70
+spacing = 768
+spine_nodes = 400
+branches = 130
 branch_min = 2
 branch_max = 8
-density = 5.5
+monsters = 2200
+minibosses = 15
+secrets = 34
 tour_branches = 1
-plazas = 40
+plazas = 70

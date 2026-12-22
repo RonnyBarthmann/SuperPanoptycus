@@ -2,7 +2,7 @@ CC      = gcc
 CFLAGS  = -Wall -Wextra -std=c11 $(shell pkg-config --cflags sdl2 SDL2_image)
 LDFLAGS = $(shell pkg-config --libs sdl2 SDL2_image) -lz -lm $(if $(filter Linux,$(shell uname -s)),-ldl)
 
-TARGET  = panoptycus
+TARGET  = superpanoptycus
 SRCS    = main.c sdl_wrapper.c sdl_wrapper_sw.c config.c items.c raster.c mapgen.c pngout.c export.c game.c
 OBJS    = $(SRCS:.c=.o)
 
@@ -38,11 +38,11 @@ test-items:
 test-view:
 	mkdir -p tests/bin
 	$(CC) $(CFLAGS) -o tests/bin/test_view tests/test_view.c sdl_wrapper.c sdl_wrapper_sw.c $(LDFLAGS)
-	SDL_VIDEODRIVER=dummy PANOPTYCUS_SOFTWARE=1 tests/bin/test_view
+	SDL_VIDEODRIVER=dummy SUPERPANOPTYCUS_SOFTWARE=1 tests/bin/test_view
 
-# ---- Android (panoptycus.apk) ----
+# ---- Android (superpanoptycus.apk) ----
 # make android-init   einmalig: JDK 17, Android SDK und NDK nach .toolchain/ laden (ca. 2 GB)
-# make android        baut android/build/panoptycus.apk (richtet bei Bedarf zuerst die Toolchain ein)
+# make android        baut android/build/superpanoptycus.apk (richtet bei Bedarf zuerst die Toolchain ein)
 #                     BUILD_TYPE=Debug make android  -> Debug-APK
 android-init:
 	./android/init.sh
@@ -52,6 +52,11 @@ android:
 	./android/build.sh
 
 # Test der Kartenerzeugung / Chunk-Verwaltung (Threads, Speichergrenze) und Vorschau-Bilder (PPM)
+test-nav:
+	mkdir -p tests/bin
+	$(CC) $(CFLAGS) -O1 -Wno-unused-function -o tests/bin/test_nav tests/test_nav.c mapgen.c raster.c $(LDFLAGS)
+	tests/bin/test_nav
+
 test-mapgen:
 	mkdir -p tests/bin
 	$(CC) $(CFLAGS) -O1 -o tests/bin/test_mapgen tests/test_mapgen.c mapgen.c raster.c $(LDFLAGS)
@@ -62,4 +67,4 @@ mapgen-preview:
 	$(CC) $(CFLAGS) -O2 -o tests/bin/mapgen_preview tests/mapgen_preview.c mapgen.c raster.c $(LDFLAGS)
 	@echo "Aufruf: tests/bin/mapgen_preview STIL VARIANTE SEED PRAEFIX   (STIL 0 Feld, 1 Tempel, 2 Ruinen)"
 
-.PHONY: all clean launcher savegame-parser FORCE test-items test-view test-mapgen mapgen-preview android android-init
+.PHONY: all clean launcher savegame-parser FORCE test-items test-view test-mapgen test-nav mapgen-preview android android-init

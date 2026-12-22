@@ -17,7 +17,7 @@
 int  SW_Init(void *sdlWindow, int width, int height, const char *title);
 int  SW_UsesX11(void);
 /* Streifen-Threads: 0 = aus (Sofort-Modus), -1 = halbe Anzahl der System-Threads, n > 0 = feste Anzahl
- * (auch 1 = ein Arbeits-Thread). Vor SW_Init() aufrufen; PANOPTYCUS_SW_THREADS überschreibt den Wert. */
+ * (auch 1 = ein Arbeits-Thread). Vor SW_Init() aufrufen; SUPERPANOPTYCUS_SW_THREADS überschreibt den Wert. */
 void SW_SetThreads(int n);
 int  SW_Threads(void);     /* tatsächlich laufende Arbeits-Threads */
 void SW_Quit(void);

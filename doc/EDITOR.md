@@ -1,20 +1,20 @@
 # Savegame-Editor
 
-Der Editor ist Teil des Spiels (`editor.c`, wird von `game.c` eingebunden) und bearbeitet den Spielstand `panoptycus.dat`
+Der Editor ist Teil des Spiels (`editor.c`, wird von `game.c` eingebunden) und bearbeitet den Spielstand `superpanoptycus.dat`
 mit denselben UI-Bausteinen wie das Spiel (`ui.c`). Er ist ein Hilfsmittel zum Testen, Reparieren und Experimentieren.
 
 ## Starten
 
 ```
-./panoptycus --editor                 # normaler Spielstand
-./panoptycus --editor --local         # Spielstand im Ordner data/
-./panoptycus --editor --touch         # Touch-Bedienung (siehe unten), auch am Desktop nutzbar
+./superpanoptycus --editor                 # normaler Spielstand
+./superpanoptycus --editor --local         # Spielstand im Ordner data/
+./superpanoptycus --editor --touch         # Touch-Bedienung (siehe unten), auch am Desktop nutzbar
 ```
 
 * Auf Android: App-Symbol lange drücken → **Savegame-Editor** (`EditorActivity`, entspricht `--editor --touch`); siehe [ANDROID.md](ANDROID.md).
 * Das **Spiel sollte währenddessen nicht laufen**: Es überschreibt den Spielstand regelmäßig (Autospeichern).
 * Der Editor speichert **nur**, wenn Sie *Speichern* oder *Speichern & Beenden* drücken. *Beenden* verwirft ungespeicherte Änderungen.
-* Vor dem **ersten** Speichern entsteht eine Sicherung `panoptycus.dat.bak` neben dem Spielstand (einmal je Editor-Sitzung).
+* Vor dem **ersten** Speichern entsteht eine Sicherung `superpanoptycus.dat.bak` neben dem Spielstand (einmal je Editor-Sitzung).
 * Beim Speichern werden alle Werte auf gültige Bereiche gebracht (Level 1–100, Item-Werte, Partner, Skills, Anordnungen …;
   `EdSanitize`), Leben und Mana der Helden werden neu berechnet und auf Maximum gesetzt.
 * Eine kleine Meldung („Gespeichert …“) bestätigt das Speichern.

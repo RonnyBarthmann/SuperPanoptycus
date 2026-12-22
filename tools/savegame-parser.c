@@ -4,7 +4,7 @@
  * wie bei einem Debugger/Monitor. Die Feldadressen kommen per offsetof direkt aus den Strukturen des Spiels
  * (core.h), das Listing bleibt also bei Änderungen an Hero/Player/Item automatisch richtig.
  *
- *   panoptycus --showsave [--local] [--all]      im Spiel (ohne Fenster, danach Ende)
+ *   superpanoptycus --showsave [--local] [--all]      im Spiel (ohne Fenster, danach Ende)
  *   savegame-parser [--local] [--all] [Datei]    eigenständiges Programm (make savegame-parser)
  *
  * --all zeigt auch unbenutzte Heldenplätze und leere Inventarplätze in voller Länge.
@@ -268,7 +268,7 @@ int SaveParse(const char *path, FILE *out, int all) {
         Gaps(pos, pos + sizeof e, "(Füllbytes)");
         pos += sizeof e;
     }
-    if (h.magic != SAVE_MAGIC) { fprintf(out, "\nKeine Panoptycus-Spielstanddatei.\n"); free(buf); free(gCov); return 1; }
+    if (h.magic != SAVE_MAGIC) { fprintf(out, "\nKeine SuperPanoptycus-Spielstanddatei.\n"); free(buf); free(gCov); return 1; }
     size_t need = pos + sizeof(Player) + sizeof(Hero) * MAX_HEROES;
     if (gSize < need) { fprintf(out, "\nDatei zu kurz: erwartet %zu Bytes, vorhanden %zu (anderes Format/Version?)\n", need, gSize); }
     Player *P = (Player *)calloc(1, sizeof(Player));

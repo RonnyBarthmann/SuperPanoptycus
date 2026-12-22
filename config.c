@@ -169,8 +169,8 @@ double ConfNumOpt(ConfDoc *d, int sec, const char *key, double def) {
 #define MKDIR(p) mkdir((p), 0755)
 #endif
 
-static char pathConf[600] = DATA_DIR "/panoptycus.conf";
-static char pathSave[600] = DATA_DIR "/panoptycus.dat";
+static char pathConf[600] = DATA_DIR "/superpanoptycus.conf";
+static char pathSave[600] = DATA_DIR "/superpanoptycus.dat";
 
 static void MakeDirs(const char *file) {              /* legt alle Ordner des Dateipfads an */
     char tmp[600]; snprintf(tmp, sizeof tmp, "%s", file);
@@ -184,8 +184,8 @@ void PathsInit(int local) {
     {
         const char *base = SDL_AndroidGetInternalStoragePath();
         if (base && *base) {
-            snprintf(pathConf, sizeof pathConf, "%s/panoptycus.conf", base);
-            snprintf(pathSave, sizeof pathSave, "%s/panoptycus.dat", base);
+            snprintf(pathConf, sizeof pathConf, "%s/superpanoptycus.conf", base);
+            snprintf(pathSave, sizeof pathSave, "%s/superpanoptycus.dat", base);
         }
         return;
     }
@@ -194,25 +194,25 @@ void PathsInit(int local) {
 #ifdef _WIN32
         const char *base = getenv("APPDATA");
         if (base && *base) {
-            snprintf(pathConf, sizeof pathConf, "%s/panoptycus/panoptycus.conf", base);
-            snprintf(pathSave, sizeof pathSave, "%s/panoptycus/panoptycus.dat", base);
+            snprintf(pathConf, sizeof pathConf, "%s/superpanoptycus/superpanoptycus.conf", base);
+            snprintf(pathSave, sizeof pathSave, "%s/superpanoptycus/superpanoptycus.dat", base);
         }
 #else
         const char *home = getenv("HOME"), *xc = getenv("XDG_CONFIG_HOME"), *xd = getenv("XDG_DATA_HOME");
-        if (xc && *xc) snprintf(pathConf, sizeof pathConf, "%s/panoptycus/panoptycus.conf", xc);
-        else if (home && *home) snprintf(pathConf, sizeof pathConf, "%s/.config/panoptycus/panoptycus.conf", home);
-        if (xd && *xd) snprintf(pathSave, sizeof pathSave, "%s/panoptycus/panoptycus.dat", xd);
-        else if (home && *home) snprintf(pathSave, sizeof pathSave, "%s/.local/share/panoptycus/panoptycus.dat", home);
+        if (xc && *xc) snprintf(pathConf, sizeof pathConf, "%s/superpanoptycus/superpanoptycus.conf", xc);
+        else if (home && *home) snprintf(pathConf, sizeof pathConf, "%s/.config/superpanoptycus/superpanoptycus.conf", home);
+        if (xd && *xd) snprintf(pathSave, sizeof pathSave, "%s/superpanoptycus/superpanoptycus.dat", xd);
+        else if (home && *home) snprintf(pathSave, sizeof pathSave, "%s/.local/share/superpanoptycus/superpanoptycus.dat", home);
 #endif
     }
-    /* sonst bleibt data/panoptycus.* (portabel) */
+    /* sonst bleibt data/superpanoptycus.* (portabel) */
     MakeDirs(pathConf); MakeDirs(pathSave);
 }
 const char *PathConf(void) { return pathConf; }
 const char *PathSave(void) { return pathSave; }
 
 /* ================================================================== */
-/* panoptycus.conf                                                    */
+/* superpanoptycus.conf                                                    */
 /* ================================================================== */
 
 Cfg cfg;
@@ -302,7 +302,7 @@ int CfgLoad(const char *path) {
 int CfgSave(const char *path) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
-    fprintf(f, "# Panoptycus - panoptycus.conf\n"
+    fprintf(f, "# SuperPanoptycus - superpanoptycus.conf\n"
                "# Format:  name = wert     (Kommentare mit #)\n"
                "# Einstellungen, die im Spiel unter \"Einstellungen\" änderbar sind, haben einen\n"
                "# sinnvollen Bereich: name_min / name_max / name_step (Schrittweite). Werte außerhalb des Bereichs werden\n"

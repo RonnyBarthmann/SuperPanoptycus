@@ -5,9 +5,9 @@
  * Kehrt zurück, sobald das Spiel beendet werden soll. */
 void GameMain(void);
 
-/* Lädt panoptycus.conf und data/{strength,tiers,monsters,maps}.dat. Rückgabe: Anzahl Fehler. */
+/* Lädt superpanoptycus.conf und data/{strength,tiers,monsters,maps}.dat. Rückgabe: Anzahl Fehler. */
 int GameLoadConfigs(void);
-/* Fenstergröße aus panoptycus.conf (gültig nach GameLoadConfigs) */
+/* Fenstergröße aus superpanoptycus.conf (gültig nach GameLoadConfigs) */
 void GameWindowSize(int *w, int *h);
 
 /* 1 = Savegame-Editor statt Spiel starten (Kommandozeile: --editor) */

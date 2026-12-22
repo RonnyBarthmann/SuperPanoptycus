@@ -17,11 +17,11 @@ jobs:
         run: |
           make -j"$(nproc)"
           mkdir -p ../dist
-          cp build/panoptycus-efi.iso ../dist/panoptycus-uefi.iso
+          cp build/superpanoptycus-efi.iso ../dist/superpanoptycus-uefi.iso
           make clean
           make -j"$(nproc)" DEBUG=1
-          cp build/panoptycus-efi.iso ../dist/panoptycus-uefi-debug.iso
+          cp build/superpanoptycus-efi.iso ../dist/superpanoptycus-uefi-debug.iso
       - uses: actions/upload-artifact@v4
         with:
-          name: panoptycus-uefi-iso
+          name: superpanoptycus-uefi-iso
           path: dist/*.iso

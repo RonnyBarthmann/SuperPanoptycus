@@ -54,7 +54,7 @@ long long llabs(long long x) { return x < 0 ? -x : x; }
 char *getenv(const char *n)
 {
 #ifdef EFI_DEBUG
-    if (!strcmp(n, "PANOPTYCUS_FPS")) return "1";     /* fps-Ausgabe des Spiels auf stderr -> COM1 */
+    if (!strcmp(n, "SUPERPANOPTYCUS_FPS")) return "1";     /* fps-Ausgabe des Spiels auf stderr -> COM1 */
 #endif
     (void)n; return NULL;
 }

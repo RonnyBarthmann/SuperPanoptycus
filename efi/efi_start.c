@@ -114,7 +114,7 @@ static void finish(int status)
         if (gST->ConOut) gST->ConOut->ClearScreen(gST->ConOut);
         const char *l = efi_log_text();
         con_out(l, strlen(l));
-        con_out("\nPanoptycus beendet mit Fehler. Taste druecken ...", 49);
+        con_out("\nSuperPanoptycus beendet mit Fehler. Taste druecken ...", 49);
         wait_key();
     }
     efi_mem_release();                           /* RAM zurueck an die Firmware (wichtig fuer Ventoy & Co.) */
@@ -188,7 +188,7 @@ static void game_thread(void *unused)
     efi_fs_init();
     efi_mp_init();
     efi_input_init();
-    static char arg0[] = "panoptycus";
+    static char arg0[] = "superpanoptycus";
     static char arg1[] = "--software";
     static char optBuf[512];
     char *argv[24]; int argc = 0;
@@ -226,7 +226,7 @@ typedef struct { uint8_t type, sub, len[2]; } DP_NODE;
 int efi_run_child(const char *args)
 {
     static const EFI_GUID gLi = EFI_GUID_LOADED_IMG, gDp = EFI_GUID_DEVICE_PATH;
-    static const CHAR16 path[] = L"\\EFI\\panoptycus\\GAME.EFI";
+    static const CHAR16 path[] = L"\\EFI\\superpanoptycus\\GAME.EFI";
     EFI_LOADED_IMAGE_PROTOCOL *li = NULL; DP_NODE *dev = NULL;
     if (gBS->HandleProtocol(gImage, &gLi, (void **)&li) != EFI_SUCCESS || !li || !li->DeviceHandle) return -1;
     if (gBS->HandleProtocol(li->DeviceHandle, &gDp, (void **)&dev) != EFI_SUCCESS || !dev) return -1;

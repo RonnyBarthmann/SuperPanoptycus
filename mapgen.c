@@ -1,4 +1,4 @@
-/* Kartengenerator: Wegenetze (Layouts) und Chunk-Grafik/-Kollision. Chunk-Verwaltung: siehe unten. */
+/* Kartengenerator: Sidescroller-Karten aus Kacheln (Layouts) und Chunk-Grafik/-Kollision. Chunk-Verwaltung: siehe unten. */
 #include <SDL.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -12,7 +12,6 @@
 #include "mapgen.h"
 
 #define PI 3.14159265358979
-#define PATH_HALF 250.0                 /* halbe Wegbreite: Wege sind 500 Pixel breit */
 
 /* ================================================================== */
 /* Zufall und Rauschen                                                */
@@ -54,130 +53,135 @@ static void Cells(double x, double y, double cell, unsigned seed, unsigned *id, 
 }
 
 /* ================================================================== */
-/* Layout: Wegenetz als Baum auf einem verschobenen Gitter            */
+/* Layout: Sidescroller-Karte aus Kacheln (Tiles)                     */
+/*                                                                    */
+/* Die Karte ist in Räume (Zellen) zu CW x CH Kacheln eingeteilt. Die */
+/* unterste Kachelreihe eines Raums ist sein Boden, so entstehen      */
+/* Etagen. Räume werden waagerecht durch Durchgänge und senkrecht     */
+/* durch Leitern und Seile verbunden: ein Hauptweg von links nach     */
+/* rechts (Boss am Ende), davon Abzweige, dazu hohe Hallen und        */
+/* Geheimräume hinter Scheinwänden.                                   */
 /* ================================================================== */
+
+#define CH 6                            /* Raumhöhe in Kacheln (5 Luft + 1 Boden) */
+
+/* Raumarten (Spalte/Zeile im Raumraster) */
+enum { RM_EMPTY = 0, RM_PATH, RM_HALLTOP, RM_SECRET };
 
 struct MapLayout {
     LayoutConf conf;
-    int    nNode;  double *nx, *ny; int *parent, *kind; double *rad;   /* kind: 0 Hauptweg, 1 Seitengasse */
-    int    nSeg;   double *sax, *say, *sbx, *sby, *sr; int *sNode;     /* Segmente: Wegstücke und Plätze */
-    int    gw, gh; int *cellStart, *cellList;                          /* Beschleunigung: Segmente je 512er-Zelle */
-    int    start, boss;
+    int    tw, th;                      /* Kachelraster */
+    unsigned char *tile;                /* MT_* */
+    int    cw, cols, rows, ox, oy;      /* Raumraster: Breite, Anzahl, Lage des ersten Raums */
+    unsigned char *room, *outdoor;      /* je Raum: RM_*, offen zum Himmel */
+    int   *roomNode;                    /* je Raum: Knoten des Wegbaums oder -1 */
+    int    nNode;  double *nx, *ny; int *parent, *kind, *cell;   /* kind: 0 Hauptweg, 1 Abzweig */
+    int    boss;
     double startX, startY, startDx, startDy;
     int    nWay;   double *way;
     int    nSpawn; MgSpawn *spawn;
+    int    nChest; MgChest *chest;
     double pathLen;
 };
 
-#define CELL 512
+static int TileGet(const MapLayout *L, int tx, int ty) { return tx < 0 || ty < 0 || tx >= L->tw || ty >= L->th ? MT_SOLID : L->tile[(size_t)ty * L->tw + tx]; }
+static void TileSet(MapLayout *L, int tx, int ty, int v) { if (tx > 0 && ty > 0 && tx < L->tw - 1 && ty < L->th - 1) L->tile[(size_t)ty * L->tw + tx] = (unsigned char)v; }
+static int RoomX(const MapLayout *L, int i) { return L->ox + i * L->cw; }
+static int RoomY(const MapLayout *L, int j) { return L->oy + j * CH; }
+static int Supports(int t) { return t == MT_SOLID || t == MT_PLATFORM || t == MT_LADDER || t == MT_ROPE; }
 
-static double SegDist(double px, double py, double ax, double ay, double bx, double by, double *tOut) {
-    double vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
-    double t = l2 > 0 ? ((px - ax) * vx + (py - ay) * vy) / l2 : 0;
-    if (t < 0) t = 0; else if (t > 1) t = 1;
-    if (tOut) *tOut = t;
-    double dx = px - (ax + vx * t), dy = py - (ay + vy * t);
-    return sqrt(dx * dx + dy * dy);
+/* Kachel, auf der eine Figur stehen kann (Luft für Körper und Kopf, darunter Halt) */
+static int Standable(const MapLayout *L, int tx, int ty) {
+    int a = TileGet(L, tx, ty), h = TileGet(L, tx, ty - 1);
+    return a != MT_SOLID && h != MT_SOLID && a != MT_LADDER && a != MT_ROPE && Supports(TileGet(L, tx, ty + 1));
 }
 
-static void BuildAccel(MapLayout *L) {
-    L->gw = (L->conf.width + CELL - 1) / CELL; L->gh = (L->conf.height + CELL - 1) / CELL;
-    int nc = L->gw * L->gh;
-    int *cnt = (int *)calloc((size_t)nc + 1, sizeof(int));
-    const double Q = 950.0;
-    for (int pass = 0; pass < 2; pass++) {
-        if (pass == 1) {
-            int sum = 0; for (int i = 0; i < nc; i++) { int c = cnt[i]; cnt[i] = sum; sum += c; }
-            cnt[nc] = sum; L->cellStart = (int *)malloc(((size_t)nc + 1) * sizeof(int)); memcpy(L->cellStart, cnt, ((size_t)nc + 1) * sizeof(int));
-            L->cellList = (int *)malloc(((size_t)sum + 1) * sizeof(int));
-            for (int i = 0; i < nc; i++) cnt[i] = L->cellStart[i];
-        }
-        for (int s = 0; s < L->nSeg; s++) {
-            double r = L->sr[s] + Q;
-            double minx = fmin(L->sax[s], L->sbx[s]) - r, maxx = fmax(L->sax[s], L->sbx[s]) + r;
-            double miny = fmin(L->say[s], L->sby[s]) - r, maxy = fmax(L->say[s], L->sby[s]) + r;
-            int x0 = (int)floor(minx / CELL), x1 = (int)floor(maxx / CELL), y0 = (int)floor(miny / CELL), y1 = (int)floor(maxy / CELL);
-            if (x0 < 0) x0 = 0;
-            if (y0 < 0) y0 = 0;
-            if (x1 >= L->gw) x1 = L->gw - 1;
-            if (y1 >= L->gh) y1 = L->gh - 1;
-            for (int cy = y0; cy <= y1; cy++) for (int cx = x0; cx <= x1; cx++) {
-                /* genauer: Abstand Segment - Zellrechteck */
-                double mx = (cx + 0.5) * CELL, my = (cy + 0.5) * CELL;
-                double d = SegDist(mx, my, L->sax[s], L->say[s], L->sbx[s], L->sby[s], NULL) - L->sr[s] - CELL * 0.7072;
-                if (d > Q) continue;
-                int ci = cy * L->gw + cx;
-                if (pass == 0) cnt[ci]++; else L->cellList[cnt[ci]++] = s;
-            }
-        }
+static void Carve(MapLayout *L, int x0, int y0, int x1, int y1, int v) {
+    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) TileSet(L, x, y, v);
+}
+
+/* Spalte im Raum frei von Schächten (Abstand mindestens 1)? */
+static int ShaftNear(const MapLayout *L, int tx, int y0, int y1) {
+    for (int y = y0; y <= y1; y++) for (int x = tx - 1; x <= tx + 1; x++) { int t = TileGet(L, x, y); if (t == MT_LADDER || t == MT_ROPE) return 1; }
+    return 0;
+}
+
+/* Leiter/Seil zwischen Raum (i, j) und dem Raum darunter */
+static void AddShaft(MapLayout *L, Rng *r, int i, int j) {
+    int x0 = RoomX(L, i), top = RoomY(L, j) + CH - 1, bot = RoomY(L, j + 1) + CH - 2;
+    int x = x0 + 2;
+    for (int k = 0; k < 40; k++) {
+        x = x0 + 2 + RngInt(r, L->cw - 4);
+        if (!ShaftNear(L, x, top - CH, bot + 1)) break;
     }
-    free(cnt);
+    int type = RngInt(r, 3) == 0 ? MT_ROPE : MT_LADDER;
+    for (int y = top; y <= bot; y++) TileSet(L, x, y, type);
 }
 
-/* Vorzeichenbehafteter Abstand zum Wegnetz (negativ = auf dem Weg). Weit entfernt: 1000.
- * seg/t: nächstes Wegstück und Position darauf (nur für Erdwege) */
-static double PathField(const MapLayout *L, double x, double y, int *seg, double *t) {
-    if (x < 0 || y < 0 || x >= L->conf.width || y >= L->conf.height) { if (seg) *seg = -1; return 1000.0; }
-    int ci = ((int)y / CELL) * L->gw + (int)x / CELL;
-    double best = 1000.0; int bs = -1; double bt = 0;
-    for (int k = L->cellStart[ci]; k < L->cellStart[ci + 1]; k++) {
-        int s = L->cellList[k]; double tt;
-        double d = SegDist(x, y, L->sax[s], L->say[s], L->sbx[s], L->sby[s], &tt) - L->sr[s];
-        if (d < best) { best = d; bs = s; bt = tt; }
+static void CarveDoor(MapLayout *L, int i, int j, int v) {          /* Durchgang zwischen Raum i und i+1 */
+    int x = RoomX(L, i + 1), y = RoomY(L, j);
+    Carve(L, x - 1, y + (v == MT_SECRET ? 2 : 1), x, y + CH - 2, v);
+}
+
+static void AddSpawn(MapLayout *L, double x, double y, int role) {
+    if (L->nSpawn >= MAPGEN_MAX_SPAWN) return;
+    L->spawn[L->nSpawn].x = x; L->spawn[L->nSpawn].y = y; L->spawn[L->nSpawn].role = role; L->nSpawn++;
+}
+
+/* zufällige Stehfläche in einem Raum (bei Hallen auch im oberen Teil); 0 = keine gefunden */
+static int RandomStand(const MapLayout *L, Rng *r, int i, int j, int *tx, int *ty) {
+    int tall = j > 0 && L->room[(j - 1) * L->cols + i] == RM_HALLTOP;
+    for (int k = 0; k < 30; k++) {
+        int x = RoomX(L, i) + 1 + RngInt(r, L->cw - 2);
+        int y = RoomY(L, j) + CH - 2 - (RngInt(r, 3) == 0 ? 1 + RngInt(r, tall ? CH + 1 : 3) : 0);
+        while (y < RoomY(L, j) + CH - 2 && !Standable(L, x, y)) y++;
+        if (!Standable(L, x, y)) continue;
+        *tx = x; *ty = y; return 1;
     }
-    if (seg) *seg = bs;
-    if (t) *t = bt;
-    return best;
+    return 0;
 }
 
-static void AddSeg(MapLayout *L, double ax, double ay, double bx, double by, double r, int node) {
-    int s = L->nSeg++;
-    L->sax[s] = ax; L->say[s] = ay; L->sbx[s] = bx; L->sby[s] = by; L->sr[s] = r; L->sNode[s] = node;
+static void AddChestSpot(MapLayout *L, int tx, int ty, int rank) {
+    if (L->nChest >= MAPGEN_MAX_CHESTSPOT) return;
+    L->chest[L->nChest].x = (tx + 0.5) * MG_TILE; L->chest[L->nChest].y = (ty + 1) * MG_TILE; L->chest[L->nChest].rank = rank; L->nChest++;
 }
 
 MapLayout *MapgenBuildLayout(const LayoutConf *conf) {
-    if (conf->width < 4096 || conf->height < 4096 || conf->spacing < 1000) return NULL;
+    if (conf->width < 4096 || conf->height < 2048 || conf->spacing < 512) return NULL;
     MapLayout *L = (MapLayout *)calloc(1, sizeof *L);
     L->conf = *conf;
-    const double margin = 800;
-    int cols = (int)((conf->width - 2 * margin) / conf->spacing), rows = (int)((conf->height - 2 * margin) / conf->spacing);
-    if (cols < 2) cols = 2;
-    if (rows < 2) rows = 2;
-    double cw = (conf->width - 2 * margin) / cols, ch = (conf->height - 2 * margin) / rows;
-    int cap = cols * rows + 8;
-    L->nx = (double *)calloc(cap, sizeof(double)); L->ny = (double *)calloc(cap, sizeof(double));
-    L->parent = (int *)calloc(cap, sizeof(int)); L->kind = (int *)calloc(cap, sizeof(int)); L->rad = (double *)calloc(cap, sizeof(double));
-    int *occ = (int *)malloc(sizeof(int) * (size_t)cols * rows);     /* Knoten-Index je Gitterzelle oder -1 */
-    int *dead = (int *)calloc((size_t)cols * rows, sizeof(int));
-    for (int i = 0; i < cols * rows; i++) occ[i] = -1;
+    L->chest = (MgChest *)malloc(sizeof(MgChest) * MAPGEN_MAX_CHESTSPOT);
+    L->tw = conf->width / MG_TILE; L->th = conf->height / MG_TILE;
+    L->tile = (unsigned char *)calloc((size_t)L->tw * L->th, 1);     /* alles Fels */
+    L->cw = conf->spacing / MG_TILE; if (L->cw < 8) L->cw = 8;
+    L->cols = (L->tw - 2) / L->cw; L->rows = (L->th - 3) / CH;
+    if (L->cols < 3 || L->rows < 2) { free(L->chest); free(L->tile); free(L); return NULL; }
+    L->ox = (L->tw - L->cols * L->cw) / 2; L->oy = L->th - 1 - L->rows * CH;
+    const int cols = L->cols, rows = L->rows, nr = cols * rows;
+    L->room = (unsigned char *)calloc(nr, 1); L->outdoor = (unsigned char *)calloc(nr, 1);
+    L->roomNode = (int *)malloc(sizeof(int) * nr);
+    for (int i = 0; i < nr; i++) L->roomNode[i] = -1;
+    L->nx = (double *)calloc(nr + 1, sizeof(double)); L->ny = (double *)calloc(nr + 1, sizeof(double));
+    L->parent = (int *)calloc(nr + 1, sizeof(int)); L->kind = (int *)calloc(nr + 1, sizeof(int)); L->cell = (int *)calloc(nr + 1, sizeof(int));
     Rng rng; RngSeed(&rng, conf->seed, 0xA11CE, 1);
-    int vertical = conf->height >= conf->width;
-    /* Gitterzelle (i = Spalte, j = Zeile) -> Position mit Versatz */
-    #define POSX(i, j) (margin + ((i) + 0.5) * cw + (Rng01(&jr) - 0.5) * cw * 0.40)
-    #define POSY(i, j) (margin + ((j) + 0.5) * ch + (Rng01(&jr) - 0.5) * ch * 0.40)
     static const int DI[4] = { 1, -1, 0, 0 }, DJ[4] = { 0, 0, 1, -1 };
-    /* Hauptweg: zufälliger Weg ohne Selbstberührung von einem Ende zum anderen, mit Zurücksetzen */
-    int path[4096], plen = 0, ok = 0;
-    for (int attempt = 0; attempt < 40 && !ok; attempt++) {
-        memset(dead, 0, sizeof(int) * (size_t)cols * rows);
-        plen = 0;
-        int si = vertical ? cols / 4 + RngInt(&rng, (cols + 1) / 2) : cols - 1;
-        int sj = vertical ? rows - 1 : rows / 4 + RngInt(&rng, (rows + 1) / 2);
-        int ci = si, cj = sj;
-        path[plen++] = cj * cols + ci; dead[cj * cols + ci] = 1;
-        int guard = 0;
-        while (guard++ < 200000) {
-            int goal = vertical ? (cj == 0) : (ci == 0);
-            if (goal && plen >= conf->spineNodes * 0.7) { ok = 1; break; }
-            if (goal && attempt > 25) { ok = 1; break; }
-            double w[4]; double tot = 0; int remaining = vertical ? cj : ci;
-            int wantMore = plen + remaining < conf->spineNodes;
+
+    /* ---- Hauptweg: von links nach rechts, mit Auf- und Abstiegen, ohne Selbstberührung ---- */
+    int *path = (int *)malloc(sizeof(int) * (nr + 1)), *dead = (int *)calloc(nr, sizeof(int));
+    int plen = 0, want = conf->spineNodes > cols + 2 ? conf->spineNodes : cols + 2, ok = 0;
+    for (int attempt = 0; attempt < 30 && !ok; attempt++) {
+        memset(dead, 0, sizeof(int) * nr);
+        int ci = 0, cj = conf->style == MAPSTYLE_FIELD ? 0 : RngInt(&rng, rows);
+        plen = 0; path[plen++] = cj * cols; dead[cj * cols] = 1;
+        for (int guard = 0; guard < 400000; guard++) {
+            if (ci == cols - 1 && (plen >= want * 7 / 10 || attempt > 20)) { ok = 1; break; }
+            double w[4], tot = 0;
+            int more = plen + (cols - 1 - ci) < want;
             for (int d = 0; d < 4; d++) {
                 int ni = ci + DI[d], nj = cj + DJ[d];
                 w[d] = 0;
                 if (ni < 0 || nj < 0 || ni >= cols || nj >= rows || dead[nj * cols + ni]) continue;
-                int fwd = vertical ? (DJ[d] < 0) : (DI[d] < 0), back = vertical ? (DJ[d] > 0) : (DI[d] > 0);
-                w[d] = fwd ? (wantMore ? 1.2 : 3.0) : back ? 0.5 : (wantMore ? 2.6 : 1.4);
+                w[d] = d == 0 ? (more ? 1.6 : 4.0) : d == 1 ? (more ? 0.5 : 0.15) : (more ? 1.5 : 0.6);
                 tot += w[d];
             }
             if (tot <= 0) {                                          /* Sackgasse: zurück */
@@ -188,132 +192,187 @@ MapLayout *MapgenBuildLayout(const LayoutConf *conf) {
             double pick = Rng01(&rng) * tot; int d = 0;
             for (; d < 3; d++) { if (pick < w[d]) break; pick -= w[d]; }
             ci += DI[d]; cj += DJ[d]; path[plen++] = cj * cols + ci; dead[cj * cols + ci] = 1;
-            if (plen >= 4000) break;
         }
-        if (!ok) continue;
     }
-    if (!ok) { free(occ); free(dead); free(L->nx); free(L->ny); free(L->parent); free(L->kind); free(L->rad); free(L); return NULL; }
-    Rng jr; RngSeed(&jr, conf->seed, 0xB0B, 2);
+    if (!ok) {                                                       /* Notlösung: gerade Linie */
+        plen = 0; for (int i = 0; i < cols; i++) path[plen++] = i;
+    }
     for (int k = 0; k < plen; k++) {
-        int ci = path[k] % cols, cj = path[k] / cols, n = L->nNode++;
-        L->nx[n] = POSX(ci, cj); L->ny[n] = POSY(ci, cj); L->parent[n] = n - 1; L->kind[n] = 0; occ[path[k]] = n;
+        int n = L->nNode++;
+        L->cell[n] = path[k]; L->parent[n] = n - 1; L->kind[n] = 0; L->room[path[k]] = RM_PATH; L->roomNode[path[k]] = n;
     }
-    L->start = 0; L->boss = plen - 1;
-    /* Seitengassen */
-    int guard = 0;
-    for (int b = 0; b < conf->branches && guard < conf->branches * 40; guard++) {
+    L->boss = plen - 1;
+
+    /* ---- Abzweige ---- */
+    for (int b = 0, guard = 0; b < conf->branches && guard < conf->branches * 40; guard++) {
         int from = 1 + RngInt(&rng, L->nNode - 1);
-        if (from >= L->nNode) continue;
-        int ci = -1, cj = -1;
-        for (int j = 0; j < rows && ci < 0; j++) for (int i = 0; i < cols; i++) if (occ[j * cols + i] == from) { ci = i; cj = j; break; }
-        if (ci < 0) continue;
+        if (from >= L->nNode || from == L->boss) continue;
+        int ci = L->cell[from] % cols, cj = L->cell[from] / cols;
         int len = conf->branchMin + RngInt(&rng, conf->branchMax - conf->branchMin + 1);
         int prev = from, made = 0;
         for (int s = 0; s < len; s++) {
-            int tries[4], nt = 0;
-            for (int d = 0; d < 4; d++) { int ni = ci + DI[d], nj = cj + DJ[d]; if (ni >= 0 && nj >= 0 && ni < cols && nj < rows && occ[nj * cols + ni] < 0) tries[nt++] = d; }
+            int tries[8], nt = 0;
+            for (int d = 0; d < 4; d++) {
+                int ni = ci + DI[d], nj = cj + DJ[d];
+                if (ni < 0 || nj < 0 || ni >= cols || nj >= rows || L->room[nj * cols + ni] != RM_EMPTY) continue;
+                tries[nt++] = d; if (d < 2) tries[nt++] = d;          /* waagerecht häufiger */
+            }
             if (!nt) break;
             int d = tries[RngInt(&rng, nt)];
             ci += DI[d]; cj += DJ[d];
-            int n = L->nNode++;
-            L->nx[n] = POSX(ci, cj); L->ny[n] = POSY(ci, cj); L->parent[n] = prev; L->kind[n] = 1; occ[cj * cols + ci] = n; prev = n; made++;
+            int n = L->nNode++, c = cj * cols + ci;
+            L->cell[n] = c; L->parent[n] = prev; L->kind[n] = 1; L->room[c] = RM_PATH; L->roomNode[c] = n; prev = n; made++;
         }
-        if (made >= 1) b++;
+        if (made) b++;
     }
-    /* Plätze: Start, Boss, Gassenenden, zufällige Kreuzungen */
+
+    /* ---- Räume ausheben ---- */
+    for (int c = 0; c < nr; c++) if (L->room[c] == RM_PATH) {
+        int x = RoomX(L, c % cols), y = RoomY(L, c / cols);
+        Carve(L, x + 1, y, x + L->cw - 2, y + CH - 2, MT_AIR);
+        if (conf->style != MAPSTYLE_TEMPLE && c / cols == 0) {       /* oberste Etage: unter freiem Himmel */
+            L->outdoor[c] = 1;
+            Carve(L, x + 1, 1, x + L->cw - 2, y, MT_AIR);
+        }
+    }
     int *childCount = (int *)calloc(L->nNode, sizeof(int));
-    for (int i = 1; i < L->nNode; i++) childCount[L->parent[i]]++;
-    L->rad[L->start] = 480; L->rad[L->boss] = 900;
-    for (int i = 1; i < L->nNode; i++) if (childCount[i] == 0 && i != L->boss) L->rad[i] = 560;
-    for (int p = 0; p < conf->plazas; p++) { int i = 1 + RngInt(&rng, L->nNode - 1); if (L->rad[i] == 0) L->rad[i] = 420 + RngInt(&rng, 200); }
-    /* Segmente */
-    int segCap = L->nNode * 2 + 4;
-    L->sax = (double *)malloc(segCap * sizeof(double)); L->say = (double *)malloc(segCap * sizeof(double));
-    L->sbx = (double *)malloc(segCap * sizeof(double)); L->sby = (double *)malloc(segCap * sizeof(double));
-    L->sr = (double *)malloc(segCap * sizeof(double)); L->sNode = (int *)malloc(segCap * sizeof(int));
-    for (int i = 1; i < L->nNode; i++) {
-        int p = L->parent[i];
-        AddSeg(L, L->nx[i], L->ny[i], L->nx[p], L->ny[p], PATH_HALF, i);
-        L->pathLen += hypot(L->nx[i] - L->nx[p], L->ny[i] - L->ny[p]);
-    }
-    for (int i = 0; i < L->nNode; i++) if (L->rad[i] > 0) AddSeg(L, L->nx[i], L->ny[i], L->nx[i], L->ny[i], L->rad[i], -1 - i);
-    BuildAccel(L);
-    /* Start */
-    L->startX = L->nx[0]; L->startY = L->ny[0];
-    { int c1 = L->nNode > 1 ? 1 : 0; double dx = L->nx[c1] - L->nx[0], dy = L->ny[c1] - L->ny[0], l = hypot(dx, dy); if (l < 1) l = 1; L->startDx = dx / l; L->startDy = dy / l; }
-    /* Route: Rundgang durch alle Seitengassen, zuletzt der Hauptweg zum Boss */
-    L->way = (double *)malloc(sizeof(double) * 2 * MAPGEN_MAX_WAY);
-    {
-        int *first = (int *)malloc(sizeof(int) * L->nNode), *next = (int *)malloc(sizeof(int) * L->nNode);
-        for (int i = 0; i < L->nNode; i++) first[i] = next[i] = -1;
-        /* Kinder: Hauptweg-Kind zuletzt (Liste von hinten füllen) */
-        for (int i = L->nNode - 1; i >= 1; i--) if (L->kind[i] == 0) { next[i] = first[L->parent[i]]; first[L->parent[i]] = i; }
-        for (int i = L->nNode - 1; i >= 1; i--) if (L->kind[i] == 1) { next[i] = first[L->parent[i]]; first[L->parent[i]] = i; }
-        /* Hauptweg-Kind soll als letztes besucht werden: Branches stehen jetzt vorn */
-        int stack[4096], iter[4096], sp = 0;
-        stack[0] = 0; iter[0] = first[0]; sp = 1;
-        L->nWay = 0;
-        L->way[0] = L->nx[0]; L->way[1] = L->ny[0]; L->nWay = 1;
-        while (sp > 0 && L->nWay < MAPGEN_MAX_WAY - 2) {
-            int n = stack[sp - 1], c = iter[sp - 1];
-            if (c < 0) {                                              /* fertig: zurück zum Elternknoten */
-                sp--;
-                if (sp > 0 && L->kind[n] == 1) { int p = stack[sp - 1]; L->way[2 * L->nWay] = L->nx[p]; L->way[2 * L->nWay + 1] = L->ny[p]; L->nWay++; }
-                continue;
-            }
-            iter[sp - 1] = next[c];
-            if (L->kind[c] == 1 && !conf->tourBranches) continue;
-            L->way[2 * L->nWay] = L->nx[c]; L->way[2 * L->nWay + 1] = L->ny[c]; L->nWay++;
-            if (sp < 4000) { stack[sp] = c; iter[sp] = first[c]; sp++; }
+    for (int n = 1; n < L->nNode; n++) {
+        int a = L->cell[L->parent[n]], b = L->cell[n];
+        childCount[L->parent[n]]++;
+        int ai = a % cols, aj = a / cols, bi = b % cols, bj = b / cols;
+        if (aj == bj) {
+            CarveDoor(L, ai < bi ? ai : bi, aj, MT_AIR);
+            if (L->outdoor[a] && L->outdoor[b]) Carve(L, RoomX(L, (ai < bi ? ai : bi) + 1) - 1, 1, RoomX(L, (ai < bi ? ai : bi) + 1), RoomY(L, 0) + CH - 2, MT_AIR);
         }
-        free(first); free(next);
     }
-    /* Monster */
+    for (int n = 1; n < L->nNode; n++) {
+        int a = L->cell[L->parent[n]], b = L->cell[n];
+        if (a % cols == b % cols) AddShaft(L, &rng, a % cols, a / cols < b / cols ? a / cols : b / cols);
+    }
+
+    /* ---- hohe Hallen: freier Raum darüber wird mit ausgehoben, oben eine Galerie ---- */
+    for (int p = 0, guard = 0; p < conf->plazas && guard < conf->plazas * 60; guard++) {
+        int n = 1 + RngInt(&rng, L->nNode - 1);
+        int c = L->cell[n], i = c % cols, j = c / cols;
+        if (j < 1 || n == L->boss || L->room[c - cols] != RM_EMPTY) continue;
+        L->room[c - cols] = RM_HALLTOP;
+        int x = RoomX(L, i), y = RoomY(L, j), floor = y + CH - 1;
+        Carve(L, x + 1, y - CH, x + L->cw - 2, y - 1, MT_AIR);
+        int sx = x + 2;
+        for (int k = 0; k < 40; k++) { sx = x + 2 + RngInt(&rng, L->cw - 4); if (!ShaftNear(L, sx, y - CH, floor)) break; }
+        int gy = y - 1;                                              /* Galerie auf Höhe des alten Bodens */
+        int g0 = sx - 2 - RngInt(&rng, 2), g1 = sx + 2 + RngInt(&rng, 3);
+        for (int gx = g0; gx <= g1; gx++) if (gx > x && gx < x + L->cw - 1 && TileGet(L, gx, gy) == MT_AIR) TileSet(L, gx, gy, MT_PLATFORM);
+        for (int yy = gy; yy <= floor - 1; yy++) if (TileGet(L, sx, yy) != MT_SOLID) TileSet(L, sx, yy, MT_LADDER);
+        AddChestSpot(L, g1 < x + L->cw - 1 ? g1 : sx, gy - 1, 1);
+        p++;
+    }
+
+    /* ---- Geheimräume: hinter einer Scheinwand neben einem Raum ---- */
+    int nSecret = conf->secrets > 0 ? conf->secrets : 2 + conf->branches / 3;
+    int *secretCell = (int *)malloc(sizeof(int) * (nSecret > 0 ? nSecret : 1)), ns = 0;
+    for (int guard = 0; ns < nSecret && guard < nSecret * 400; guard++) {
+        int n = 1 + RngInt(&rng, L->nNode - 1);
+        int c = L->cell[n], i = c % cols, j = c / cols, d = RngInt(&rng, 2) ? 1 : -1;
+        if (n == L->boss || i + d < 0 || i + d >= cols || L->room[c + d] != RM_EMPTY || L->outdoor[c]) continue;
+        int s = c + d, x = RoomX(L, i + d), y = RoomY(L, j);
+        L->room[s] = RM_SECRET; secretCell[ns++] = s;
+        Carve(L, x + 1, y + 2, x + L->cw - 2, y + CH - 2, MT_SECRET);
+        CarveDoor(L, d > 0 ? i : i - 1, j, MT_SECRET);
+        AddChestSpot(L, x + (d > 0 ? L->cw - 3 : 2), y + CH - 2, 2);
+        AddChestSpot(L, x + L->cw / 2, y + CH - 2, 2);
+    }
+
+    /* ---- Ausstattung: Stufen, Plattformen, unebene Höhlendecken ---- */
+    for (int n = 1; n < L->nNode; n++) {
+        int c = L->cell[n], i = c % cols, j = c / cols;
+        if (n == L->boss) continue;
+        int x = RoomX(L, i), y = RoomY(L, j), floor = y + CH - 1;
+        int hallAbove = j > 0 && L->room[c - cols] == RM_HALLTOP;
+        double u = Rng01(&rng);
+        if (u < 0.45 || hallAbove) {                                  /* Plattform zwei Kacheln über dem Boden */
+            int len = 3 + RngInt(&rng, 3), px = x + 2 + RngInt(&rng, L->cw - 3 - len);
+            int free_ = 1;
+            for (int gx = px - 1; gx <= px + len; gx++) if (ShaftNear(L, gx, y, floor)) free_ = 0;
+            if (free_) {
+                for (int gx = px; gx < px + len; gx++) TileSet(L, gx, floor - 2, MT_PLATFORM);
+                if (RngInt(&rng, 2)) AddChestSpot(L, px + RngInt(&rng, len), floor - 3, 1);
+            }
+        } else if (u < 0.75) {                                       /* Steinstufe(n) zum Überspringen */
+            int px = x + 3 + RngInt(&rng, L->cw - 7), len = 1 + RngInt(&rng, 2);
+            int free_ = 1;
+            for (int gx = px - 1; gx <= px + len; gx++) if (ShaftNear(L, gx, y, floor + 1)) free_ = 0;
+            if (free_) for (int gx = px; gx < px + len; gx++) TileSet(L, gx, floor - 1, MT_SOLID);
+        }
+        if (!L->outdoor[c] && !hallAbove && conf->style == MAPSTYLE_FIELD) {          /* Tropfsteine an der Decke */
+            for (int gx = x + 1; gx < x + L->cw - 1; gx++) {
+                int top = TileGet(L, gx, y - 1) == MT_SOLID;
+                if (top && Rng01(&rng) < 0.28 && !ShaftNear(L, gx, y - 1, y + 1) && TileGet(L, gx, y + 2) == MT_AIR) TileSet(L, gx, y, MT_SOLID);
+            }
+        }
+        if (childCount[n] == 0) { int tx, ty; if (RandomStand(L, &rng, i, j, &tx, &ty)) AddChestSpot(L, tx, ty, 1); }
+    }
+    /* weitere Kistenplätze in allen Räumen */
+    for (int n = 1; n < L->nNode; n++) {
+        int c = L->cell[n], tx, ty;
+        for (int k = 0; k < 2; k++) if (RandomStand(L, &rng, c % cols, c / cols, &tx, &ty)) AddChestSpot(L, tx, ty, 0);
+    }
+
+    /* ---- Wegbaum (Wegpunkte auf Kopfhöhe des Helden), Route, Weglänge ---- */
+    for (int n = 0; n < L->nNode; n++) {
+        int c = L->cell[n], x = RoomX(L, c % cols) + L->cw / 2, y = RoomY(L, c / cols) + CH - 2;
+        for (int k = 0; k < L->cw; k++) {                             /* nächste freie Stehfläche zur Raummitte */
+            int cx = x + ((k & 1) ? (k + 1) / 2 : -(k / 2));
+            if (Standable(L, cx, y)) { x = cx; break; }
+        }
+        L->nx[n] = (x + 0.5) * MG_TILE; L->ny[n] = (y + 1) * MG_TILE - MG_HERO_HH;
+    }
+    for (int n = 1; n <= L->boss; n++) L->pathLen += hypot(L->nx[n] - L->nx[n - 1], L->ny[n] - L->ny[n - 1]);
+    for (int n = L->boss + 1; n < L->nNode; n++) if (conf->tourBranches) L->pathLen += hypot(L->nx[n] - L->nx[L->parent[n]], L->ny[n] - L->ny[L->parent[n]]) * 0.6;
+    L->startX = L->nx[0]; L->startY = L->ny[0];
+    L->startDx = 1; L->startDy = 0;
+    L->nWay = L->boss + 1 < MAPGEN_MAX_WAY ? L->boss + 1 : MAPGEN_MAX_WAY;
+    L->way = (double *)malloc(sizeof(double) * 2 * L->nWay);
+    for (int n = 0; n < L->nWay; n++) { L->way[2 * n] = L->nx[n]; L->way[2 * n + 1] = L->ny[n]; }
+
+    /* ---- Monster ---- */
     L->spawn = (MgSpawn *)malloc(sizeof(MgSpawn) * MAPGEN_MAX_SPAWN);
     {
         Rng sr; RngSeed(&sr, conf->seed, 0x5A, 3);
-        int n = 0, reserve = 220;
-        double stepLen = 1000.0 / (conf->density > 0.05 ? conf->density : 0.05);
-        for (int i = 1; i < L->nNode; i++) {
-            int p = L->parent[i];
-            double ax = L->nx[p], ay = L->ny[p], bx = L->nx[i], by = L->ny[i];
-            double len = hypot(bx - ax, by - ay), dx = (bx - ax) / len, dy = (by - ay) / len;
-            for (double s = 500 + Rng01(&sr) * stepLen * 0.5; s < len - 400; s += stepLen * (0.6 + Rng01(&sr) * 0.8)) {
-                int pack = 1 + RngInt(&sr, 3);
-                for (int k = 0; k < pack && n < MAPGEN_MAX_SPAWN - reserve; k++) {
-                    double along = s + (Rng01(&sr) - 0.5) * 160, across = (Rng01(&sr) - 0.5) * 300;
-                    double x = ax + dx * along - dy * across, y = ay + dy * along + dx * across;
-                    if (hypot(x - L->startX, y - L->startY) < 1100) continue;
-                    L->spawn[n].x = x; L->spawn[n].y = y; L->spawn[n].role = SPAWN_NORMAL; n++;
-                }
+        int total = (int)(conf->monsters * conf->densityMul + 0.5);
+        if (total > MAPGEN_MAX_SPAWN - 200) total = MAPGEN_MAX_SPAWN - 200;
+        /* Räume, in denen Gegner stehen (nicht am Start) */
+        int *cand = (int *)malloc(sizeof(int) * (L->nNode + ns + 1)), nc = 0;
+        for (int n = 1; n < L->nNode; n++) if (abs(L->cell[n] % cols - L->cell[0] % cols) + abs(L->cell[n] / cols - L->cell[0] / cols) > 1) cand[nc++] = L->cell[n];
+        for (int s = 0; s < ns; s += 2) cand[nc++] = secretCell[s];
+        for (int k = nc - 1; k > 0; k--) { int j = RngInt(&sr, k + 1), t = cand[k]; cand[k] = cand[j]; cand[j] = t; }
+        for (int k = 0, guard = 0; nc > 0 && L->nSpawn < total && guard < total * 4; guard++, k++) {
+            int c = cand[k % nc], tx, ty;
+            if (!RandomStand(L, &sr, c % cols, c / cols, &tx, &ty)) continue;
+            int pack = 1 + RngInt(&sr, 3);
+            for (int m = 0; m < pack && L->nSpawn < total; m++) {
+                int nx = tx + (m == 0 ? 0 : RngInt(&sr, 3) - 1);
+                if (!Standable(L, nx, ty)) nx = tx;
+                AddSpawn(L, (nx + 0.5) * MG_TILE + (Rng01(&sr) - 0.5) * 24, (ty + 1) * MG_TILE, SPAWN_NORMAL);
             }
         }
-        for (int i = 1; i < L->nNode; i++) if (L->rad[i] > 0 && i != L->boss) {            /* Platz: Ring aus Monstern + Wächter */
-            int ring = 5 + (int)(L->rad[i] / 120);
-            for (int k = 0; k < ring && n < MAPGEN_MAX_SPAWN - reserve; k++) {
-                double a = k * 2 * PI / ring, rr = L->rad[i] * (0.45 + 0.25 * Rng01(&sr));
-                L->spawn[n].x = L->nx[i] + cos(a) * rr; L->spawn[n].y = L->ny[i] + sin(a) * rr; L->spawn[n].role = SPAWN_NORMAL; n++;
-            }
-        }
-        for (int i = 1; i < L->nNode && n < MAPGEN_MAX_SPAWN - 1; i++) {                    /* Unter-Bosse: Gassenenden und bei großen Karten entlang der Gassen */
-            int mini = 0;
-            if (childCount[i] == 0 && i != L->boss) mini = 1;
-            else if (conf->style != MAPSTYLE_FIELD && L->kind[i] == 0 && i % 14 == 7) mini = 1;
-            else if (conf->style != MAPSTYLE_FIELD && L->kind[i] == 1 && i % 9 == 4) mini = 1;
-            if (mini) { L->spawn[n].x = L->nx[i]; L->spawn[n].y = L->ny[i]; L->spawn[n].role = SPAWN_MINIBOSS; n++; }
-        }
-        L->spawn[n].x = L->nx[L->boss]; L->spawn[n].y = L->ny[L->boss]; L->spawn[n].role = SPAWN_BOSS; n++;
-        L->nSpawn = n;
+        free(cand);
+        /* Zwischenbosse: Enden der Abzweige, sonst entlang des Hauptwegs */
+        int left = conf->minibosses;
+        for (int n = L->nNode - 1; n > 0 && left > 0; n--)
+            if (childCount[n] == 0 && n != L->boss) { AddSpawn(L, L->nx[n], L->ny[n] + MG_HERO_HH, SPAWN_MINIBOSS); left--; }
+        for (int k = 1, had = left; k <= had; k++) { int n = L->boss * k / (had + 1); if (n > 1) { AddSpawn(L, L->nx[n], L->ny[n] + MG_HERO_HH, SPAWN_MINIBOSS); left--; } }
+        AddSpawn(L, L->nx[L->boss], L->ny[L->boss] + MG_HERO_HH, SPAWN_BOSS);
     }
-    free(childCount); free(occ); free(dead);
+    free(secretCell); free(childCount); free(path); free(dead);
     return L;
 }
 
 void MapgenFreeLayout(MapLayout *L) {
     if (!L) return;
-    free(L->nx); free(L->ny); free(L->parent); free(L->kind); free(L->rad);
-    free(L->sax); free(L->say); free(L->sbx); free(L->sby); free(L->sr); free(L->sNode);
-    free(L->cellStart); free(L->cellList); free(L->way); free(L->spawn); free(L);
+    free(L->tile); free(L->room); free(L->outdoor); free(L->roomNode);
+    free(L->nx); free(L->ny); free(L->parent); free(L->kind); free(L->cell);
+    free(L->way); free(L->spawn); free(L->chest); free(L);
 }
 
 void MapgenLayoutInfo(const MapLayout *l, double *startX, double *startY, double *startDirX, double *startDirY,
@@ -327,6 +386,25 @@ void MapgenLayoutInfo(const MapLayout *l, double *startX, double *startY, double
     if (spawns) *spawns = l->spawn;
     if (nSpawn) *nSpawn = l->nSpawn;
     if (pathLen) *pathLen = l->pathLen;
+}
+
+void MapgenLayoutGrid(const MapLayout *l, const unsigned char **tiles, int *tw, int *th, const MgChest **chests, int *nChest) {
+    if (tiles) *tiles = l->tile;
+    if (tw) *tw = l->tw;
+    if (th) *th = l->th;
+    if (chests) *chests = l->chest;
+    if (nChest) *nChest = l->nChest;
+}
+
+/* Knoten des Raums, in dem die (kartenlokale) Position liegt; -1 = kein Wegraum */
+int MapgenNodeAt(const MapLayout *l, double lx, double ly) {
+    int i = ((int)(lx / MG_TILE) - l->ox), j = ((int)(ly / MG_TILE) - l->oy);
+    if (i < 0 || j < 0) return j < 0 && i >= 0 && i / l->cw < l->cols ? l->roomNode[i / l->cw] : -1;
+    i /= l->cw; j /= CH;
+    if (i >= l->cols || j >= l->rows) return -1;
+    int c = j * l->cols + i;
+    if (l->room[c] == RM_HALLTOP && j + 1 < l->rows) c += l->cols;
+    return l->roomNode[c];
 }
 
 /* ================================================================== */
@@ -435,7 +513,6 @@ static void ThemeRuins(Theme *t, int v) {
 /* ================================================================== */
 /* Kontext einer Karte (Layout + Variante)                            */
 /* ================================================================== */
-
 typedef struct {
     const MapLayout *L;
     int      style, variant;
@@ -453,856 +530,271 @@ static void CtxInit(Ctx *c, const MapLayout *L, int layoutIdx, int variant) {
     else ThemeField(&c->th, variant);
 }
 
-/* ================================================================== */
-/* Boden                                                              */
-/* ================================================================== */
-
 static unsigned Shade(unsigned c, double f) {
     int r = (int)(GFX_R(c) * f), g = (int)(GFX_G(c) * f), b = (int)(GFX_B(c) * f);
     return GC(r < 0 ? 0 : r > 255 ? 255 : r, g < 0 ? 0 : g > 255 ? 255 : g, b < 0 ? 0 : b > 255 ? 255 : b);
 }
 
-/* Randgestaltung neben dem Weg: 0 nichts, 1 Mauer, 2 Zaun, 3 Hecke */
-static int EdgeStyle(const Ctx *c, int seg, double along) {
-    if (seg < 0 || c->L->sNode[seg] < 0) return 0;
-    unsigned h = GfxHash(GfxHash(seg, (int)floor(along / 700.0)), c->seed + 99);
-    double r = (h & 1023) / 1023.0, w = c->th.wallEdge, f = c->th.fenceEdge, hg = c->th.hedgeEdge;
-    if (r < w) return 1;
-    if (r < w + f) return 2;
-    if (r < w + f + hg) return 3;
-    return 0;
-}
-
-static double SegAlong(const MapLayout *L, int seg, double t) {
-    double len = hypot(L->sbx[seg] - L->sax[seg], L->sby[seg] - L->say[seg]);
-    return t * len;
-}
-
-/* Farbe eines Bodenpixels (lokale Kartenkoordinaten) */
-static unsigned GroundPixel(const Ctx *c, double lx, double ly, double v, int seg, double t) {
-    const Theme *th = &c->th;
-    double dec = th->decay;
-    int plaza = seg >= 0 && c->L->sNode[seg] < 0;
-    if (c->style == MAPSTYLE_TEMPLE) {
-        if (v < 0) {
-            int ix = (int)floor(lx / 100.0), iy = (int)floor(ly / 100.0);
-            unsigned col = ((ix + iy) & 1) ? th->st1 : th->st2;
-            double n = Fbm(lx / 90.0, ly / 90.0, c->seed + 5);
-            col = Shade(col, 0.92 + n * 0.14);
-            double vein = fabs(sin((lx * 0.7 + ly) * 0.018 + n * 9.0));
-            if (vein < 0.07) col = Mix(col, th->st3, 0.55);
-            double gx = fmod(lx, 100.0), gy = fmod(ly, 100.0); if (gx < 0) gx += 100; if (gy < 0) gy += 100;
-            if (gx < 2.2 || gy < 2.2) col = Mix(col, th->gap, 0.7);
-            if (v > -36 && v < -26) col = Mix(col, th->trim, 0.85);
-            if (plaza) {
-                double rr = v + c->L->sr[seg];
-                double ringA = fabs(rr - c->L->sr[seg] * 0.72), ringB = fabs(rr - c->L->sr[seg] * 0.40);
-                double ang = atan2(ly - c->L->say[seg], lx - c->L->sax[seg]);
-                double spoke = fabs(sin(ang * 6.0)) * rr;
-                int on = ringA < 5 || ringB < 4 || (rr < c->L->sr[seg] * 0.72 && rr > c->L->sr[seg] * 0.40 && spoke < 3.5) || rr < 22;
-                if (on) col = Mix(col, th->glowc, 0.55 + 0.4 * th->glow);
-            }
-            double crack = fabs(VNoise(lx / 55.0, ly / 55.0, c->seed + 11) - 0.5);
-            if (crack < 0.011 + 0.02 * dec * dec) col = Mix(col, th->glowc, 0.25 + 0.7 * th->glow);
-            return col;
-        }
-        /* Mauermasse außerhalb: Steinblöcke */
-        unsigned id; double f1, f2; Cells(lx, ly, 70, c->seed + 3, &id, &f1, &f2);
-        unsigned col = Mix(th->roof1, th->roof2, (id & 255) / 255.0);
-        col = Shade(col, 0.85 + 0.25 * Fbm(lx / 200, ly / 200, c->seed + 8));
-        if (f2 - f1 < 2.5) col = Shade(col, 0.55);
-        if (v < 38) col = Mix(th->wall, th->trim, v < 6 ? 0.8 : v < 14 ? 0.1 : 0.0);
-        return col;
-    }
-    if (v < 0) {
-        unsigned id; double f1, f2;
-        double cell = c->style == MAPSTYLE_RUINS ? 62.0 : 30.0;
-        Cells(lx, ly, cell, c->seed + 1, &id, &f1, &f2);
-        double gap = f2 - f1;
-        unsigned col = Mix(th->st1, th->st2, (id & 255) / 255.0);
-        if ((id >> 8) % 7 == 0) col = Mix(col, th->st3, 0.55);
-        col = Shade(col, 0.88 + 0.22 * (1.0 - f1 / cell) + ((id >> 16) & 15) / 200.0);
-        double gw = c->style == MAPSTYLE_RUINS ? 4.5 : 2.4;
-        int hole = 0;
-        double dm = Fbm(lx / 120.0, ly / 120.0, c->seed + 21);
-        if (dec > 0.05 && ((id >> 4) & 255) / 255.0 < dec * 0.5 * (0.4 + dm)) hole = 1;     /* fehlende Steine */
-        if (gap < gw || hole) {
-            unsigned earth = Mix(th->g3, th->verge, 0.5 + 0.5 * dm);
-            col = hole ? Shade(earth, 0.85 + 0.2 * dm) : Mix(th->gap, earth, c->style == MAPSTYLE_RUINS ? 0.45 : 0.0);
-            if (hole && ((id >> 20) & 7) == 0) col = Mix(col, th->leaf1, 0.5);              /* Gras zwischen den Steinen */
-        }
-        if (v > -30 && !hole) col = Shade(col, 0.82);                                       /* Randsteine */
-        if (v > -30 && v < -26) col = Shade(col, 0.7);
-        double crack = fabs(VNoise(lx / 45.0, ly / 45.0, c->seed + 12) - 0.5);
-        if (crack < 0.008 * (0.3 + dec * 2.5)) col = Shade(col, 0.55);
-        if (th->glow > 0.1 && crack < 0.004 * th->glow * 3) col = Mix(col, th->glowc, 0.8);
-        if (plaza && fabs(v + c->L->sr[seg] - c->L->sr[seg] * 0.6) < 6) col = Shade(col, 0.6);
-        return col;
-    }
-    /* außerhalb des Weges: Gelände */
-    double n = Fbm(lx / 160.0, ly / 160.0, c->seed + 31), m = Fbm(lx / 70.0, ly / 70.0, c->seed + 32);
-    unsigned col = Mix(th->g1, th->g2, n);
-    if (m > 0.60) col = Mix(col, th->g3, (m - 0.60) * 4.0);
-    col = Shade(col, 0.9 + 0.2 * VNoise(lx / 11.0, ly / 11.0, c->seed + 33));
-    if (th->glow > 0.1) {                                                                   /* leuchtende Erdspalten */
-        double cr = fabs(VNoise(lx / 140.0, ly / 140.0, c->seed + 34) - 0.5);
-        if (cr < 0.012 * th->glow * 1.5) col = Mix(col, th->glowc, 0.85);
-        else if (cr < 0.03 * th->glow) col = Mix(col, th->glowc, 0.2);
-    }
-    if (c->style == MAPSTYLE_RUINS && m < 0.30) {                                           /* alte Steinplatten im Gras */
-        unsigned id; double f1, f2; Cells(lx, ly, 90, c->seed + 40, &id, &f1, &f2);
-        if (f2 - f1 > 5 && (id & 3) == 0 && n > 0.3) col = Mix(col, th->st1, 0.7);
-    }
-    if (v < 70) col = Mix(col, th->verge, 0.55 * (1.0 - v / 70.0));
-    int es = EdgeStyle(c, seg, SegAlong(c->L, seg < 0 ? 0 : seg, t));
-    if (v < 46 && es && !plaza) {
-        double along = SegAlong(c->L, seg, t);
-        if (es == 1) {                                                                      /* Mauer */
-            unsigned id; double f1, f2; Cells(lx, ly, 26, c->seed + 50, &id, &f1, &f2);
-            unsigned wc = Shade(Mix(th->wall, th->st3, (id & 15) / 40.0), 0.92 + ((id >> 8) & 15) / 90.0);
-            double h = v < 5 ? 1.1 : v > 32 ? 0.7 : 1.0;
-            if (f2 - f1 < 2.2) h *= 0.6;
-            unsigned gapc = (GfxHash(seg, (int)(along / 40)) & 7) < (unsigned)(dec * 3) ? col : Shade(wc, h);
-            if (v < 36) col = gapc;
-        } else if (es == 2) {                                                               /* Zaun */
-            double pa = fmod(along, 52.0);
-            if (v > 5 && v < 13 && pa < 8) col = Shade(th->trunk, 1.2);
-            else if (v > 7 && v < 11) col = Shade(th->trunk, 0.95);
-            else if (v > 13 && v < 18 && pa < 11) col = Shade(col, 0.6);
-        } else if (es == 3) {                                                               /* Hecke */
-            double hn = VNoise(lx / 14.0, ly / 14.0, c->seed + 60);
-            if (v < 40 && hn > 0.18) col = Mix(th->leaf1, th->leaf2, hn);
-            else if (v < 44) col = Shade(col, 0.6);
-        }
-    }
-    return col;
-}
-
 /* ================================================================== */
-/* Objekte (Gebäude, Bäume, Teiche, Deko ...)                         */
+/* Chunk berechnen (Seitenansicht)                                    */
 /* ================================================================== */
 
-typedef struct { int type; double x, y, r, rot; unsigned h; } Obj;
-
-enum { /* groß (Zelle 768) */ OB_HOUSE = 1, OB_POND, OB_GROVE, OB_GARDEN, OB_RUINHOUSE, OB_DOME, OB_PIT, OB_STATUE, OB_FOUNTAIN, OB_CRYSTALS,
-       /* mittel (Zelle 256) */ OM_TREE = 20, OM_BUSH, OM_ROCK, OM_COLUMN, OM_FALLEN, OM_BRAZIER, OM_IVY, OM_STUMP,
-       /* klein (Zelle 96) */ OS_FLOWER = 40, OS_PEBBLES, OS_TUFT, OS_BONES, OS_SHARD,
-       /* Wegrand-Deko, blockiert (Zelle 190) */ OD_BARREL = 60, OD_CRATE, OD_CART, OD_RUBBLE, OD_PEDESTAL, OD_BRAZIER, OD_STUB, OD_STATUE };
-
-#define BIGCELL 768
-#define MEDCELL 256
-#define SMALLCELL 96
-#define DECORCELL 190
+typedef struct { Gfx *G, *O; const Ctx *c; int overlayUsed; } Pen;
 
 static unsigned H2(const Ctx *c, int layer, int i, int j) { return GfxHash(GfxHash(i + layer * 100003, j), c->seed + layer * 977u); }
 static double U01(unsigned h, int k) { return (GfxHash(h, (unsigned)k * 7919u + 13u) & 1023) / 1023.0; }
 
-static int InMap(const Ctx *c, double x, double y, double r) { return x > r && y > r && x < c->L->conf.width - r && y < c->L->conf.height - r; }
-
-static int BigObjAt(const Ctx *c, int i, int j, Obj *o) {
-    unsigned h = H2(c, 1, i, j), h2 = GfxHash(h, 77);
-    const Theme *th = &c->th;
-    double u = (h & 0xFFFF) / 65535.0;
-    double r = 170 + 150 * ((h >> 16) & 255) / 255.0;
-    double x = i * BIGCELL + r + (BIGCELL - 2 * r) * U01(h2, 0), y = j * BIGCELL + r + (BIGCELL - 2 * r) * U01(h2, 10);
-    if (!InMap(c, x, y, r)) return 0;
-    double pf = PathField(c->L, x, y, NULL, NULL);
-    if (pf < r * 0.95 + 70) return 0;
-    double tot = th->houses + th->ponds + th->gardens + th->trees * 0.8 + (c->style == MAPSTYLE_FIELD ? 0 : 0.5);
-    if (u > 0.78 + 0.0 * tot) return 0;
-    double pick = U01(h2, 20) * tot;
-    int type = 0;
-    if (c->style == MAPSTYLE_TEMPLE) type = pick < 0.35 ? OB_DOME : pick < 0.60 ? OB_PIT : pick < 0.85 ? OB_STATUE : OB_FOUNTAIN;
-    else if (c->style == MAPSTYLE_RUINS) type = pick < 0.5 ? OB_RUINHOUSE : pick < 0.75 ? OB_STATUE : pick < 0.9 ? OB_FOUNTAIN : OB_GROVE;
-    else if ((c->style == MAPSTYLE_FIELD && c->variant == 5)) type = pick < 0.5 ? OB_CRYSTALS : pick < 0.8 ? OB_POND : OB_GROVE;
-    else {
-        if ((pick -= th->houses) < 0) type = OB_HOUSE;
-        else if ((pick -= th->ponds) < 0) type = OB_POND;
-        else if ((pick -= th->gardens) < 0) type = OB_GARDEN;
-        else type = OB_GROVE;
-    }
-    if (type == OB_GARDEN || type == OB_HOUSE) r = fmin(r, 280);
-    o->type = type; o->x = x; o->y = y; o->r = r; o->rot = (h2 & 1) ? 0 : PI / 2; o->h = h2;
-    return 1;
+/* Raum, zu dem die Kachel gehört (-1 = Rand) */
+static int RoomOf(const MapLayout *L, int tx, int ty) {
+    int i = tx - L->ox, j = ty - L->oy;
+    if (i < 0 || i >= L->cols * L->cw || j >= L->rows * CH) return -1;
+    return (j < 0 ? 0 : j / CH) * L->cols + i / L->cw;
+}
+static int IsOutdoor(const MapLayout *L, int tx, int ty) {
+    int r = RoomOf(L, tx, ty);
+    if (r >= 0 && ty < L->oy + CH && L->outdoor[r]) return 1;
+    return ty < L->oy && (L->outdoor[r >= 0 ? r : 0]);
+}
+/* gemauerter Raum (sonst Naturhöhle) */
+static int IsBuilt(const Ctx *c, int tx, int ty) {
+    int r = RoomOf(c->L, tx, ty);
+    if (c->style != MAPSTYLE_FIELD) return 1;
+    return r >= 0 && (GfxHash((unsigned)r, c->seed + 71) % 100) < (unsigned)(20 + c->th.houses * 50);
 }
 
-static int MedObjAt(const Ctx *c, int i, int j, Obj *o) {
-    unsigned h = H2(c, 2, i, j), h2 = GfxHash(h, 55);
+/* Fels / Mauerwerk (auch für die Scheinwände der Geheimräume) */
+static unsigned RockPixel(const Ctx *c, double lx, double ly, int built) {
     const Theme *th = &c->th;
-    double dens = th->trees * (c->style == MAPSTYLE_TEMPLE ? 0.0 : 1.0);
-    double r = 52 + 62 * ((h >> 16) & 255) / 255.0;
-    double x = i * MEDCELL + r + (MEDCELL - 2 * r) * U01(h2, 0), y = j * MEDCELL + r + (MEDCELL - 2 * r) * U01(h2, 10);
-    if (!InMap(c, x, y, r)) return 0;
-    double pf = PathField(c->L, x, y, NULL, NULL);
-    if (pf < 18 + r * 0.25) return 0;
-    double u = (h & 0xFFFF) / 65535.0;
-    int type = 0;
-    if (c->style == MAPSTYLE_TEMPLE) {
-        if (u > 0.10) return 0;
-        type = OM_BRAZIER; r = 34;
-    } else if (c->style == MAPSTYLE_RUINS) {
-        if (u < 0.30 * dens + 0.04) type = OM_TREE;
-        else if (u < 0.45) type = OM_COLUMN, r = 40 + (h2 & 15);
-        else if (u < 0.55) type = OM_FALLEN, r = 70;
-        else if (u < 0.66) type = OM_IVY;
-        else if (u < 0.78) type = OM_ROCK;
-        else return 0;
+    unsigned id; double f1, f2;
+    unsigned col;
+    if (built) {
+        double row = floor(ly / 32.0), shift = fmod(row, 2.0) * 32.0;
+        double bx = floor((lx + shift) / 64.0), gx = lx + shift - bx * 64.0, gy = ly - row * 32.0;
+        unsigned h = GfxHash((unsigned)(int)bx, (unsigned)(int)row + c->seed);
+        col = Mix(th->roof1, c->style == MAPSTYLE_FIELD ? th->st3 : th->roof2, (h & 255) / 255.0);
+        col = Shade(col, 0.82 + 0.2 * VNoise(lx / 17.0, ly / 17.0, c->seed + 4));
+        if (gx < 3 || gy < 3) col = Mix(th->gap, col, 0.25);
+        else if (gy < 6) col = Shade(col, 1.18);
     } else {
-        if (u < 0.34 * dens) type = OM_TREE;
-        else if (u < 0.34 * dens + 0.10) type = OM_BUSH;
-        else if (u < 0.34 * dens + 0.16) type = OM_ROCK;
-        else if (u < 0.34 * dens + 0.19) type = OM_STUMP;
-        else return 0;
+        Cells(lx, ly, 46, c->seed + 1, &id, &f1, &f2);
+        col = Mix(th->g3, th->gap, 0.25 + (id & 255) / 600.0);
+        col = Shade(col, 0.75 + 0.35 * Fbm(lx / 130.0, ly / 130.0, c->seed + 8) + 0.15 * (1.0 - f1 / 46.0));
+        if (f2 - f1 < 3.0) col = Shade(col, 0.6);
     }
-    o->type = type; o->x = x; o->y = y; o->r = r; o->rot = U01(h2, 20) * 6.283; o->h = h2;
-    Obj big;
-    int bi = (int)floor(x / BIGCELL), bj = (int)floor(y / BIGCELL);
-    if (BigObjAt(c, bi, bj, &big) && hypot(big.x - x, big.y - y) < big.r + r * 0.7) return 0;
-    return 1;
-}
-
-static int SmallObjAt(const Ctx *c, int i, int j, Obj *o) {
-    unsigned h = H2(c, 3, i, j), h2 = GfxHash(h, 33);
-    double r = 10 + 12 * ((h >> 16) & 255) / 255.0;
-    double x = i * SMALLCELL + r + (SMALLCELL - 2 * r) * U01(h2, 0), y = j * SMALLCELL + r + (SMALLCELL - 2 * r) * U01(h2, 10);
-    if (!InMap(c, x, y, r)) return 0;
-    double u = (h & 0xFFFF) / 65535.0;
-    int type;
-    if (c->style == MAPSTYLE_TEMPLE) { if (u > 0.05) return 0; type = OS_SHARD; }
-    else if (c->th.glow > 0.5 && u < 0.1) type = OS_SHARD;
-    else if (u < 0.30) type = OS_TUFT;
-    else if (u < 0.40) type = (c->th.decay > 0.5) ? OS_BONES : OS_FLOWER;
-    else if (u < 0.52) type = OS_PEBBLES;
-    else return 0;
-    double pf = PathField(c->L, x, y, NULL, NULL);
-    if (pf < 4) return 0;
-    o->type = type; o->x = x; o->y = y; o->r = r; o->rot = U01(h2, 20) * 6.283; o->h = h2;
-    Obj big;
-    int bi = (int)floor(x / BIGCELL), bj = (int)floor(y / BIGCELL);
-    if (BigObjAt(c, bi, bj, &big) && hypot(big.x - x, big.y - y) < big.r + r) return 0;
-    return 1;
-}
-
-/* Deko am Wegrand (innerhalb der Wegbreite, blockiert): nur mit Abstand zu Knoten/Plätzen */
-static int DecorObjAt(const Ctx *c, int i, int j, Obj *o) {
-    unsigned h = H2(c, 4, i, j), h2 = GfxHash(h, 11);
-    double dens = c->th.decor * 0.55;
-    double u = (h & 0xFFFF) / 65535.0;
-    if (u > dens) return 0;
-    double r = 22 + 14 * ((h >> 16) & 255) / 255.0;
-    double x = i * DECORCELL + r + (DECORCELL - 2 * r) * U01(h2, 0), y = j * DECORCELL + r + (DECORCELL - 2 * r) * U01(h2, 10);
-    if (!InMap(c, x, y, r)) return 0;
-    int seg; double t;
-    double v = PathField(c->L, x, y, &seg, &t);
-    if (seg < 0 || c->L->sNode[seg] < 0) return 0;                 /* nicht auf Plätzen */
-    if (v > -r - 28 || v < -r - 62) return 0;                      /* nur ganz am Rand */
-    double len = hypot(c->L->sbx[seg] - c->L->sax[seg], c->L->sby[seg] - c->L->say[seg]);
-    if (t * len < 520 || (1 - t) * len < 520) return 0;            /* nicht an Kreuzungen/Ecken */
-    unsigned k = (h2 >> 20) & 15; int type;
-    if (c->style == MAPSTYLE_TEMPLE) type = k < 9 ? OD_PEDESTAL : k < 13 ? OD_BRAZIER : OD_STATUE;
-    else if (c->style == MAPSTYLE_RUINS) type = k < 6 ? OD_STUB : k < 11 ? OD_RUBBLE : k < 13 ? OD_STATUE : OD_CRATE;
-    else type = k < 5 ? OD_BARREL : k < 8 ? OD_CRATE : k < 11 ? OD_CART : OD_RUBBLE;
-    if (type == OD_CART) r = 44;
-    o->type = type; o->x = x; o->y = y; o->r = r; o->rot = U01(h2, 20) * 6.283; o->h = h2;
-    return 1;
-}
-
-/* ================================================================== */
-/* Zeichnen der Objekte                                               */
-/* ================================================================== */
-
-
-/* gedrehte Ellipse mit Farbverlauf (Mitte c -> Rand c2) */
-static void RotEll(Gfx *g, double cx, double cy, double rx, double ry, double rot, unsigned c, unsigned c2) {
-    double R = fmax(rx, ry) + 2, ca = cos(rot), sa = sin(rot), rm = fmin(rx, ry);
-    int x0 = (int)floor(cx - R - g->ox), x1 = (int)ceil(cx + R - g->ox), y0 = (int)floor(cy - R - g->oy), y1 = (int)ceil(cy + R - g->oy);
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 >= g->w) x1 = g->w - 1;
-    if (y1 >= g->h) y1 = g->h - 1;
-    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
-        double dx = x + 0.5 + g->ox - cx, dy = y + 0.5 + g->oy - cy;
-        double u = (dx * ca + dy * sa) / rx, w = (-dx * sa + dy * ca) / ry;
-        double q = sqrt(u * u + w * w), cv = 0.5 - (q - 1.0) * rm;
-        if (cv <= 0) continue;
-        GfxBlend(g, x, y, GfxMix(c, c2, q), cv > 1 ? 1 : cv);
+    if (th->glow > 0.1) {
+        double cr = fabs(VNoise(lx / 140.0, ly / 140.0, c->seed + 34) - 0.5);
+        if (cr < 0.007 * th->glow) col = Mix(col, th->glowc, 0.4);
     }
+    return col;
 }
 
-typedef struct { Gfx *G, *O; const Ctx *c; int overlayUsed; } Pen;
-
-static void Shadow(Gfx *G, double x, double y, double rx, double ry, double a) { GfxEllipse(G, x + rx * 0.28, y + ry * 0.34, rx, ry, GC(0, 0, 0), a); }
-
-static void DrawTree(Pen *p, double x, double y, double r, unsigned h) {
-    const Theme *th = &p->c->th;
-    Gfx *G = p->G, *O = p->O;
-    double rot = U01(h, 4) * 6.283;
-    Shadow(G, x, y, r * 0.95, r * 0.85, 0.30);
-    GfxCircle(G, x, y, r * 0.16, th->trunk, 1);
-    int type = th->tree;
-    unsigned l1 = th->leaf1, l2 = th->leaf2;
-    if (type == TREE_DEAD || type == TREE_EMBER) {
-        for (int i = 0; i < 6; i++) {                       /* kahle Äste (Boden), kleine Krone im Overlay */
-            double a = rot + i * 1.047 + U01(h, 8 + i) * 0.5, l = r * (0.7 + 0.3 * U01(h, 14 + i));
-            GfxCapsule(O, x, y, x + cos(a) * l, y + sin(a) * l, r * 0.07, r * 0.025, Shade(th->trunk, 0.9 + 0.2 * U01(h, i)), 1);
-            double a2 = a + 0.5; GfxCapsule(O, x + cos(a) * l * 0.5, y + sin(a) * l * 0.5, x + cos(a2) * l * 0.85, y + sin(a2) * l * 0.85, r * 0.04, r * 0.015, th->trunk, 1);
-        }
-        if (type == TREE_EMBER) GfxCircle(O, x, y, r * 0.18, th->glowc, 0.6);
-        p->overlayUsed = 1;
-        return;
-    }
-    if (type == TREE_CRYSTAL) {
-        for (int i = 0; i < 6; i++) {
-            double a = rot + i * 1.047, l = r * 0.9;
-            double pt[8] = { x + cos(a - 0.22) * r * 0.2, y + sin(a - 0.22) * r * 0.2, x + cos(a) * l, y + sin(a) * l, x + cos(a + 0.22) * r * 0.2, y + sin(a + 0.22) * r * 0.2, x, y };
-            GfxPoly(O, pt, 4, i & 1 ? l1 : l2, 0.95);
-            GfxLine(O, x, y, x + cos(a) * l * 0.9, y + sin(a) * l * 0.9, 2, Shade(l1, 1.3));
-        }
-        GfxCircle(O, x, y, r * 0.14, GC(255, 255, 255), 0.7);
-        p->overlayUsed = 1;
-        return;
-    }
-    if (type == TREE_VOID) { l1 = Shade(l1, 0.8); }
-    int n = type == TREE_CONIFER ? 5 : 7;
-    if (type == TREE_CONIFER || type == TREE_SNOW) {        /* Nadelbaum: konzentrische Sterne */
-        for (int ring = 3; ring >= 0; ring--) {
-            double rr = r * (0.35 + 0.22 * ring);
-            for (int i = 0; i < 9; i++) {
-                double a = rot + i * 0.698 + ring * 0.3;
-                GfxCapsule(O, x, y, x + cos(a) * rr, y + sin(a) * rr, rr * 0.20, rr * 0.05, Mix(l1, l2, ring / 4.0 + U01(h, i) * 0.15), 1);
-            }
-        }
-        if (type == TREE_SNOW) for (int i = 0; i < 7; i++) GfxCircle(O, x + (U01(h, i) - 0.5) * r * 1.0, y + (U01(h, i + 9) - 0.5) * r * 1.0, r * 0.16, GC(250, 252, 255), 0.85);
-        GfxCircle(O, x, y, r * 0.06, th->trunk, 1);
-        p->overlayUsed = 1;
-        return;
-    }
-    for (int i = 0; i < n; i++) {                            /* Laubbaum: Blätterklumpen */
-        double a = rot + i * 6.283 / n, d = r * 0.42;
-        GfxCircle(O, x + cos(a) * d, y + sin(a) * d, r * 0.45, Shade(l1, 0.78 + 0.18 * U01(h, i)), 1);
-    }
-    for (int i = 0; i < n; i++) {
-        double a = rot + 0.4 + i * 6.283 / n, d = r * 0.26;
-        GfxCircle(O, x + cos(a) * d - r * 0.04, y + sin(a) * d - r * 0.05, r * 0.34, Mix(l1, l2, 0.3 + 0.5 * U01(h, i + 8)), 1);
-    }
-    GfxCircle(O, x - r * 0.1, y - r * 0.12, r * 0.22, Shade(l2, 1.12), 0.9);
-    for (int i = 0; i < 5; i++) GfxCircle(O, x + (U01(h, 20 + i) - 0.5) * r * 1.1, y + (U01(h, 25 + i) - 0.5) * r * 1.1, r * 0.05, Shade(l2, 1.25), 0.8);
-    p->overlayUsed = 1;
-}
-
-static void DrawBush(Pen *p, double x, double y, double r, unsigned h) {
-    const Theme *th = &p->c->th;
-    Shadow(p->G, x, y, r * 0.6, r * 0.5, 0.28);
-    for (int i = 0; i < 5; i++) GfxCircle(p->G, x + (U01(h, i) - 0.5) * r * 0.7, y + (U01(h, i + 6) - 0.5) * r * 0.7, r * (0.28 + 0.1 * U01(h, i + 12)), Mix(th->leaf1, th->leaf2, U01(h, i + 3)), 1);
-    if (th->decay < 0.3 && U01(h, 2) > 0.5) for (int i = 0; i < 4; i++) GfxCircle(p->G, x + (U01(h, 20 + i) - 0.5) * r * 0.9, y + (U01(h, 24 + i) - 0.5) * r * 0.9, r * 0.07, GC(230, 80 + (int)(U01(h, i) * 100), 120), 1);
-}
-
-static void DrawRock(Pen *p, double x, double y, double r, unsigned h, unsigned c) {
-    Shadow(p->G, x, y, r * 0.6, r * 0.5, 0.3);
-    double pt[24]; int n = 9;
-    for (int i = 0; i < n; i++) { double a = i * 6.283 / n + U01(h, 3), d = r * (0.45 + 0.2 * U01(h, 6 + i)); pt[i * 2] = x + cos(a) * d; pt[i * 2 + 1] = y + sin(a) * d; }
-    GfxPoly(p->G, pt, n, Shade(c, 0.8), 1);
-    for (int i = 0; i < n; i++) { pt[i * 2] = x + (pt[i * 2] - x) * 0.72 - r * 0.05; pt[i * 2 + 1] = y + (pt[i * 2 + 1] - y) * 0.72 - r * 0.06; }
-    GfxPoly(p->G, pt, n, Shade(c, 1.1), 1);
-    for (int i = 0; i < n; i++) { pt[i * 2] = x + (pt[i * 2] - x) * 0.5 - r * 0.04; pt[i * 2 + 1] = y + (pt[i * 2 + 1] - y) * 0.5 - r * 0.04; }
-    GfxPoly(p->G, pt, n, Shade(c, 1.22), 1);
-}
-
-static void DrawPond(Pen *p, const Obj *o) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    double rx = o->r * 0.82, ry = o->r * (0.5 + 0.2 * U01(o->h, 3)), rot = U01(o->h, 6) * 3.14;
-    double ca = cos(rot), sa = sin(rot);
-    unsigned sh = th->shore, w = th->water;
-    if (th->pond == POND_LAVA) sh = GC(40, 28, 26);
-    if (th->pond == POND_ICE) sh = GC(210, 228, 244);
-    /* unregelmäßiger Rand durch mehrere versetzte Ellipsen */
-    for (int i = 0; i < 4; i++) {
-        double a = i * 1.57 + U01(o->h, 9) * 6, d = o->r * 0.10;
-        RotEll(G, o->x + cos(a) * d, o->y + sin(a) * d, rx * 1.12, ry * 1.12, rot, sh, sh);
-    }
-    for (int i = 0; i < 3; i++) {
-        double a = i * 2.1 + U01(o->h, 13) * 6, d = o->r * 0.06;
-        RotEll(G, o->x + cos(a) * d, o->y + sin(a) * d, rx, ry, rot, w, w);
-    }
-    RotEll(G, o->x, o->y, rx * 0.74, ry * 0.7, rot, Shade(w, 0.86), Shade(w, 0.8));
-    RotEll(G, o->x + 0.1 * rx, o->y - 0.1 * ry, rx * 0.4, ry * 0.36, rot, Shade(w, 1.08), Shade(w, 1.0));
-    if (th->pond == POND_LAVA || th->pond == POND_BLOOD || th->pond == POND_VOID) {
-        for (int i = 0; i < 6; i++) GfxCircle(G, o->x + (U01(o->h, 20 + i) - 0.5) * rx * 1.2, o->y + (U01(o->h, 26 + i) - 0.5) * ry * 1.2, 6 + 6 * U01(o->h, i), th->glowc, 0.5);
-    } else if (th->pond == POND_ICE) {
-        for (int i = 0; i < 4; i++) GfxLine(G, o->x - rx * 0.6 + (U01(o->h, i)) * rx * 0.6, o->y - ry * 0.5, o->x + (U01(o->h, 5 + i) - 0.5) * rx, o->y + ry * 0.5, 2, GC(255, 255, 255));
-    } else {                                                  /* Seerosen / Schilf */
-        for (int i = 0; i < 4; i++) {
-            double lx = o->x + (U01(o->h, 20 + i) - 0.5) * rx * 1.0, ly = o->y + (U01(o->h, 26 + i) - 0.5) * ry * 1.0;
-            GfxCircle(G, lx, ly, 14, th->leaf1, 0.95);
-            if (i == 1) GfxCircle(G, lx, ly, 4, GC(255, 220, 240), 1);
-        }
-        for (int i = 0; i < 6; i++) {
-            double a = i * 1.1 + 0.5, bx = o->x + cos(a) * rx * 1.05, by = o->y + sin(a) * ry * 1.05;
-            double ex = bx * 1, ey = by;
-            (void)ex; (void)ey; (void)ca; (void)sa;
-            GfxLine(G, bx, by, bx + 4, by - 30, 4, Shade(th->leaf1, 0.9));
-            GfxCircle(G, bx + 4, by - 30, 5, th->trunk, 1);
-        }
-    }
-}
-
-static void DrawHouse(Pen *p, const Obj *o, int ruin) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    int ew = o->rot == 0;
-    double hx = o->r * (ew ? 0.85 : 0.55) * (0.8 + 0.2 * U01(o->h, 3)), hy = o->r * (ew ? 0.55 : 0.85) * (0.8 + 0.2 * U01(o->h, 5));
-    double x = o->x, y = o->y;
-    double dec = th->decay;
-    if (!ruin) {
-        Shadow(G, x, y, hx * 1.05, hy * 1.05, 0.34);
-        GfxRRect(G, x - hx - 8, y - hy - 8, x + hx + 8, y + hy + 8, 6, Shade(th->wall, 0.9), 1);
-        unsigned c1 = Shade(th->roof1, 0.9 + 0.2 * U01(o->h, 7)), c2 = Shade(th->roof2, 0.9 + 0.2 * U01(o->h, 8));
-        if (ew) {
-            GfxRRect(G, x - hx, y - hy, x + hx, y, 4, c1, 1); GfxRRect(G, x - hx, y, x + hx, y + hy, 4, c2, 1);
-            for (double ly = y - hy + 18; ly < y + hy; ly += 18) GfxLine(G, x - hx + 3, ly, x + hx - 3, ly, 2, Shade(ly < y ? c1 : c2, 0.8));
-            GfxLine(G, x - hx, y, x + hx, y, 7, Shade(th->roof1, 1.2));
-        } else {
-            GfxRRect(G, x - hx, y - hy, x, y + hy, 4, c1, 1); GfxRRect(G, x, y - hy, x + hx, y + hy, 4, c2, 1);
-            for (double lx = x - hx + 18; lx < x + hx; lx += 18) GfxLine(G, lx, y - hy + 3, lx, y + hy - 3, 2, Shade(lx < x ? c1 : c2, 0.8));
-            GfxLine(G, x, y - hy, x, y + hy, 7, Shade(th->roof1, 1.2));
-        }
-        GfxRRect(G, x + hx * 0.4, y - hy * 0.7, x + hx * 0.4 + 30, y - hy * 0.7 + 30, 3, Shade(th->wall, 0.7), 1);        /* Schornstein */
-        GfxRRect(G, x + hx * 0.4 + 6, y - hy * 0.7 + 6, x + hx * 0.4 + 24, y - hy * 0.7 + 24, 2, GC(30, 26, 26), 1);
-        for (int i = 0; i < 1 + (int)(dec * 6); i++) {                                                                      /* Löcher im Dach */
-            double hx2 = x + (U01(o->h, 10 + i) - 0.5) * hx * 1.5, hy2 = y + (U01(o->h, 16 + i) - 0.5) * hy * 1.5;
-            if (dec > 0.15 + 0.1 * i) { GfxEllipse(G, hx2, hy2, 22 + 12 * dec, 16 + 10 * dec, GC(22, 16, 16), 1); GfxRing(G, hx2, hy2, 22 + 12 * dec, 16 + 10 * dec, 3, th->trunk, 1); }
-        }
-        if (th->glow > 0.3 && U01(o->h, 2) > 0.5) GfxCircle(G, x - hx * 0.5, y + hy * 0.4, 14, th->glowc, 0.8);
-        return;
-    }
-    /* Ruine eines römischen Hauses: Mauerreste um einen Hof */
-    GfxRRect(G, x - hx, y - hy, x + hx, y + hy, 2, Mix(th->st1, th->g3, 0.5), 1);
-    int cols = (int)(hx / 40), rows = (int)(hy / 40);
-    for (int j = -rows; j < rows; j++) for (int i = -cols; i < cols; i++) {
-        unsigned hh = GfxHash(o->h, (unsigned)((i + 40) * 100 + j + 40));
-        if (hh & 1) GfxRRect(G, x + i * 40 + 2, y + j * 40 + 2, x + i * 40 + 38, y + j * 40 + 38, 1, Shade(th->st2, 0.85 + 0.2 * U01(hh, 3)), 1);
-    }
-    double wt = 22;
-    for (int side = 0; side < 4; side++) {
-        double len = (side < 2 ? hx : hy) * 2, n = len / 38;
-        for (int k = 0; k < (int)n; k++) {
-            unsigned hh = GfxHash(o->h, (unsigned)(side * 100 + k));
-            if (U01(hh, 3) < dec * 0.55 + 0.1) continue;               /* Lücke */
-            double t = (k + 0.5) / n;
-            double bx, by, bh = 20 + 8 * U01(hh, 7), bw = 19;
-            if (side == 0) { bx = x - hx + t * len; by = y - hy; } else if (side == 1) { bx = x - hx + t * len; by = y + hy; }
-            else if (side == 2) { bx = x - hx; by = y - hy + t * len; } else { bx = x + hx; by = y - hy + t * len; }
-            double hxx = side < 2 ? bw : wt * 0.5, hyy = side < 2 ? wt * 0.5 : bw;
-            (void)bh;
-            GfxBox(G, bx + 4, by + 5, hxx, hyy, 0, GC(0, 0, 0), 0.3);
-            GfxBox(G, bx, by, hxx, hyy, 0, Shade(th->wall, 0.85 + 0.25 * U01(hh, 9)), 1);
-            GfxBox(G, bx - 2, by - 2, hxx * 0.7, hyy * 0.7, 0, Shade(th->wall, 1.12), 0.8);
-        }
-    }
-    for (int i = 0; i < 4; i++) DrawRock(p, x + (U01(o->h, 20 + i) - 0.5) * hx * 1.6, y + (U01(o->h, 24 + i) - 0.5) * hy * 1.6, 26 + 12 * U01(o->h, i), o->h + i, th->st3);
-    if (th->glow > 0.3) GfxCircle(G, x, y, 12, th->glowc, 0.7);
-}
-
-static void DrawGarden(Pen *p, const Obj *o) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    double hx = o->r * 0.8, hy = o->r * 0.6, x = o->x, y = o->y;
-    GfxRRect(G, x - hx - 14, y - hy - 14, x + hx + 14, y + hy + 14, 6, Shade(th->g1, 0.82), 1);
-    GfxRRect(G, x - hx, y - hy, x + hx, y + hy, 4, Shade(th->g3, 0.9), 1);
-    int rows = (int)(hy / 24);
-    for (int j = 0; j < rows; j++) {
-        double ry = y - hy + 10 + j * (2 * hy - 20) / rows;
-        GfxRRect(G, x - hx + 10, ry, x + hx - 10, ry + 16, 7, Shade(th->g3, 0.7), 1);
-        int crop = (int)(GfxHash(o->h, j) & 3);
-        for (double cx = x - hx + 20; cx < x + hx - 14; cx += 22) {
-            unsigned cc = crop == 0 ? th->leaf1 : crop == 1 ? th->leaf2 : crop == 2 ? GC(210, 90, 60) : GC(230, 210, 80);
-            if (U01(GfxHash(o->h, (unsigned)(cx * 3 + j)), 2) < th->decay * 0.8) continue;
-            GfxCircle(G, cx, ry + 8, 8, cc, 1);
-            GfxCircle(G, cx - 2, ry + 6, 4, Shade(cc, 1.2), 1);
-        }
-    }
-    for (double fx = x - hx - 14; fx <= x + hx + 14; fx += 40) {                      /* Zaun */
-        GfxCircle(G, fx, y - hy - 14, 4, th->trunk, 1); GfxCircle(G, fx, y + hy + 14, 4, th->trunk, 1);
-    }
-    GfxLine(G, x - hx - 14, y - hy - 14, x + hx + 14, y - hy - 14, 3, Shade(th->trunk, 1.1));
-    GfxLine(G, x - hx - 14, y + hy + 14, x + hx + 14, y + hy + 14, 3, Shade(th->trunk, 1.1));
-    GfxLine(G, x - hx - 14, y - hy - 14, x - hx - 14, y + hy + 14, 3, Shade(th->trunk, 1.1));
-    GfxLine(G, x + hx + 14, y - hy - 14, x + hx + 14, y + hy + 14, 3, Shade(th->trunk, 1.1));
-}
-
-static void DrawStatue(Pen *p, double x, double y, double r, unsigned h, int big) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    unsigned st = Mix(th->st2, th->st3, U01(h, 3));
-    Shadow(G, x, y, r * 0.6, r * 0.6, 0.3);
-    GfxRRect(G, x - r * 0.5, y - r * 0.5, x + r * 0.5, y + r * 0.5, 4, Shade(st, 0.78), 1);
-    GfxRRect(G, x - r * 0.42, y - r * 0.42, x + r * 0.42, y + r * 0.42, 3, Shade(st, 1.0), 1);
-    GfxRRect(G, x - r * 0.34, y - r * 0.34, x + r * 0.34, y + r * 0.34, 3, Shade(st, 1.08), 1);
-    double a = U01(h, 8) * 6.283;
-    RotEll(G, x, y, r * 0.30, r * 0.17, a, Shade(st, 1.2), Shade(st, 0.9));                       /* Schultern */
-    GfxCapsule(G, x, y, x + cos(a + 1.2) * r * 0.30, y + sin(a + 1.2) * r * 0.30, r * 0.05, r * 0.04, Shade(st, 1.0), 1);   /* erhobener Arm */
-    GfxCircle(G, x, y, r * 0.12, Shade(st, 1.25), 1);                                                  /* Kopf */
-    if (th->decay > 0.3) {                                                                             /* Efeu, Bruchstellen */
-        for (int i = 0; i < 6; i++) GfxCircle(G, x + (U01(h, 20 + i) - 0.5) * r * 0.9, y + (U01(h, 26 + i) - 0.5) * r * 0.9, r * 0.07, th->decay < 0.7 ? th->leaf1 : GC(60, 20, 20), 0.9);
-    }
-    if (th->glow > 0.3 && big) GfxCircle(G, x, y, r * 0.05, th->glowc, 1);
-}
-
-static void DrawColumn(Pen *p, double x, double y, double r, unsigned h, int stub) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    unsigned st = Mix(th->st2, th->wall, 0.4);
-    Shadow(G, x, y, r * 1.0, r * 1.0, 0.32);
-    GfxCircle(G, x, y, r, Shade(st, 0.78), 1);
-    GfxCircle(G, x - r * 0.05, y - r * 0.05, r * 0.82, Shade(st, 1.0), 1);
-    for (int i = 0; i < 12; i++) { double a = i * 0.5236; GfxLine(G, x + cos(a) * r * 0.3, y + sin(a) * r * 0.3, x + cos(a) * r * 0.78, y + sin(a) * r * 0.78, 2, Shade(st, 0.82)); }
-    GfxCircle(G, x - r * 0.08, y - r * 0.08, r * 0.35, Shade(st, 1.15), 1);
-    if (stub) { double pt[10]; for (int i = 0; i < 5; i++) { double a = i * 1.2 + U01(h, 3) * 6; pt[i * 2] = x + cos(a) * r * 0.8; pt[i * 2 + 1] = y + sin(a) * r * 0.8; } GfxPoly(G, pt, 5, Shade(st, 1.2), 0.85); }
-}
-
-static void DrawFallen(Pen *p, double x, double y, double r, unsigned h) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    double a = U01(h, 4) * 3.14, dx = cos(a) * r, dy = sin(a) * r;
-    unsigned st = Mix(th->st2, th->wall, 0.4);
-    GfxCapsule(G, x - dx + 6, y - dy + 8, x + dx + 6, y + dy + 8, 22, 22, GC(0, 0, 0), 0.3);
-    for (int i = 0; i < 3; i++) {
-        double t0 = -1 + i * 0.7 + (i ? 0.05 : 0), t1 = t0 + 0.62;
-        GfxCapsule(G, x + dx * t0, y + dy * t0, x + dx * t1, y + dy * t1, 20, 20, Shade(st, 0.8 + 0.1 * i), 1);
-        GfxCapsule(G, x + dx * t0 - 3, y + dy * t0 - 3, x + dx * t1 - 3, y + dy * t1 - 3, 11, 11, Shade(st, 1.08), 1);
-    }
-}
-
-static void DrawBrazier(Pen *p, double x, double y, double r, unsigned h) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    Shadow(G, x, y, r, r, 0.3);
-    GfxCircle(G, x, y, r * 1.5, th->glowc, 0.10);
-    GfxCircle(G, x, y, r, Shade(th->wall, 0.6), 1);
-    GfxCircle(G, x, y, r * 0.78, GC(34, 28, 28), 1);
-    GfxCircle(G, x, y, r * 0.62, Mix(th->glowc, GC(255, 120, 30), 0.5), 1);
-    GfxCircle(G, x - 1, y - 2, r * 0.38, Mix(th->glowc, GC(255, 255, 220), 0.6), 1);
-    for (int i = 0; i < 3; i++) GfxCircle(p->O, x + (U01(h, i) - 0.5) * r * 0.8, y + (U01(h, i + 3) - 0.5) * r * 0.8, 3, th->glowc, 0.7);
-    p->overlayUsed = 1;
-}
-
-static void DrawPedestal(Pen *p, double x, double y, double r, unsigned h) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    unsigned st = Mix(th->st2, th->st1, 0.5);
-    Shadow(G, x, y, r * 0.9, r * 0.9, 0.3);
-    GfxRRect(G, x - r * 0.9, y - r * 0.9, x + r * 0.9, y + r * 0.9, 4, Shade(st, 0.8), 1);
-    GfxRRect(G, x - r * 0.75, y - r * 0.75, x + r * 0.75, y + r * 0.75, 3, Shade(st, 1.05), 1);
-    GfxRRect(G, x - r * 0.62, y - r * 0.62, x + r * 0.62, y + r * 0.62, 2, Shade(th->trim, 0.9), 1);
-    GfxRRect(G, x - r * 0.56, y - r * 0.56, x + r * 0.56, y + r * 0.56, 2, Shade(st, 1.1), 1);
-    int kind = (int)((h >> 3) % 4);
-    if (kind == 0) {                                                       /* Runentafel */
-        GfxRRect(G, x - r * 0.4, y - r * 0.46, x + r * 0.4, y + r * 0.46, 3, Shade(th->wall, 0.7), 1);
-        for (int i = 0; i < 4; i++) {
-            double ry = y - r * 0.32 + i * r * 0.21;
-            GfxLine(G, x - r * 0.24, ry, x + r * 0.24, ry, 2.4, th->glowc);
-            GfxLine(G, x - r * 0.1 + (i & 1) * r * 0.15, ry - r * 0.07, x - r * 0.1 + (i & 1) * r * 0.15, ry + r * 0.07, 2, th->glowc);
-        }
-    } else if (kind == 1) {                                                /* Kristallkugel */
-        GfxCircle(G, x, y, r * 0.42, th->glowc, 0.25);
-        GfxCircle(G, x, y, r * 0.32, Shade(th->glowc, 0.7), 1);
-        GfxCircle(G, x - r * 0.07, y - r * 0.08, r * 0.2, th->glowc, 1);
-        GfxCircle(G, x - r * 0.1, y - r * 0.12, r * 0.07, GC(255, 255, 255), 0.9);
-    } else if (kind == 2) {                                                /* Schale / Kelch */
-        GfxCircle(G, x, y, r * 0.38, th->trim, 1); GfxCircle(G, x, y, r * 0.28, Shade(th->trim, 0.55), 1);
-        GfxCircle(G, x, y, r * 0.17, th->glowc, 0.9);
-    } else {                                                               /* aufgeschlagenes Buch */
-        GfxRRect(G, x - r * 0.42, y - r * 0.3, x, y + r * 0.3, 2, GC(236, 226, 196), 1);
-        GfxRRect(G, x, y - r * 0.3, x + r * 0.42, y + r * 0.3, 2, GC(226, 214, 180), 1);
-        GfxLine(G, x, y - r * 0.32, x, y + r * 0.32, 3, Shade(th->trim, 0.7));
-        for (int i = 0; i < 4; i++) { GfxLine(G, x - r * 0.34, y - r * 0.2 + i * r * 0.14, x - r * 0.08, y - r * 0.2 + i * r * 0.14, 1.5, th->glowc); GfxLine(G, x + r * 0.08, y - r * 0.2 + i * r * 0.14, x + r * 0.34, y - r * 0.2 + i * r * 0.14, 1.5, th->glowc); }
-    }
-    GfxCircle(G, x, y, r * 1.3, th->glowc, 0.07 + 0.08 * th->glow);
-}
-
-static void DrawBarrel(Pen *p, double x, double y, double r, unsigned h) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    Shadow(G, x, y, r, r, 0.3);
-    unsigned wd = Shade(th->trunk, 1.1 + 0.2 * U01(h, 3));
-    GfxCircle(G, x, y, r, Shade(wd, 0.6), 1);
-    GfxCircle(G, x, y, r * 0.88, wd, 1);
-    for (int i = -2; i <= 2; i++) GfxLine(G, x + i * r * 0.32, y - r * 0.8 * cos(i * 0.4), x + i * r * 0.32, y + r * 0.8 * cos(i * 0.4), 1.5, Shade(wd, 0.7));
-    GfxRing(G, x, y, r * 0.82, r * 0.82, 2.5, GC(70, 66, 64), 1);
-    GfxRing(G, x, y, r * 0.5, r * 0.5, 2, GC(70, 66, 64), 0.9);
-}
-
-static void DrawCrate(Pen *p, double x, double y, double r, unsigned h) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    double a = (U01(h, 5) - 0.5) * 0.9;
-    unsigned wd = Shade(th->trunk, 1.15 + 0.2 * U01(h, 3));
-    GfxBox(G, x + 5, y + 7, r * 0.9, r * 0.9, a, GC(0, 0, 0), 0.3);
-    GfxBox(G, x, y, r * 0.9, r * 0.9, a, Shade(wd, 0.65), 1);
-    GfxBox(G, x, y, r * 0.78, r * 0.78, a, wd, 1);
-    GfxBox(G, x, y, r * 0.78, r * 0.08, a + 0.785, Shade(wd, 0.72), 1);
-    GfxBox(G, x, y, r * 0.78, r * 0.08, a - 0.785, Shade(wd, 0.72), 1);
-}
-
-static void DrawCart(Pen *p, double x, double y, double r, unsigned h) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    double a = U01(h, 5) * 6.283, ca = cos(a), sa = sin(a);
-    unsigned wd = Shade(th->trunk, 1.2);
-    GfxBox(G, x + 6, y + 8, r * 0.9, r * 0.55, a, GC(0, 0, 0), 0.3);
-    GfxLine(G, x + ca * r * 0.8, y + sa * r * 0.8, x + ca * r * 1.9, y + sa * r * 1.9, 6, Shade(wd, 0.8));           /* Deichsel */
-    GfxBox(G, x, y, r * 0.95, r * 0.6, a, Shade(wd, 0.7), 1);
-    GfxBox(G, x, y, r * 0.84, r * 0.48, a, wd, 1);
-    for (int i = -2; i <= 2; i++) GfxBox(G, x + ca * i * r * 0.32, y + sa * i * r * 0.32, 1.5, r * 0.46, a, Shade(wd, 0.7), 1);
-    for (int s = -1; s <= 1; s += 2) GfxBox(G, x - sa * s * r * 0.72, y + ca * s * r * 0.72, r * 0.32, 5, a, GC(60, 54, 50), 1);   /* Räder */
-    unsigned cargo = (h >> 8) % 3 == 0 ? th->leaf2 : (h >> 8) % 3 == 1 ? GC(214, 190, 100) : th->st1;
-    for (int i = 0; i < 5; i++) GfxCircle(G, x + (U01(h, 10 + i) - 0.5) * r * 1.0, y + (U01(h, 16 + i) - 0.5) * r * 0.6, 12, Shade(cargo, 0.85 + 0.3 * U01(h, i)), 1);
-}
-
-static void DrawRubble(Pen *p, double x, double y, double r, unsigned h) {
-    const Theme *th = &p->c->th;
-    for (int i = 0; i < 7; i++) DrawRock(p, x + (U01(h, i) - 0.5) * r * 1.2, y + (U01(h, i + 8) - 0.5) * r * 1.2, r * (0.35 + 0.35 * U01(h, i + 16)), h + i * 7, i & 1 ? th->st1 : th->st3);
-    if (th->decay > 0.5) GfxCircle(p->G, x, y, r * 0.2, th->glowc, 0.3 * th->glow);
-}
-
-static void DrawDome(Pen *p, const Obj *o) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    double r = o->r * 0.85, x = o->x, y = o->y;
-    Shadow(G, x, y, r, r, 0.35);
-    GfxCircle(G, x, y, r, Shade(th->wall, 0.7), 1);
-    GfxCircle(G, x, y, r * 0.94, th->trim, 1);
-    GfxCircle(G, x, y, r * 0.90, Shade(th->roof1, 1.1), 1);
-    for (int i = 0; i < 16; i++) {                                         /* Kuppelsegmente */
-        double a = i * 0.3927;
-        double pt[8] = { x, y, x + cos(a) * r * 0.9, y + sin(a) * r * 0.9, x + cos(a + 0.3927) * r * 0.9, y + sin(a + 0.3927) * r * 0.9, x, y };
-        GfxPoly(G, pt, 3, Shade(i & 1 ? th->roof1 : th->roof2, 0.95 + 0.15 * U01(o->h, i)), 1);
-        GfxLine(G, x + cos(a) * r * 0.25, y + sin(a) * r * 0.25, x + cos(a) * r * 0.9, y + sin(a) * r * 0.9, 2, Shade(th->trim, 0.9));
-    }
-    GfxRing(G, x, y, r * 0.55, r * 0.55, 4, th->trim, 1);
-    GfxCircle(G, x, y, r * 0.22, th->trim, 1);
-    GfxCircle(G, x, y, r * 0.15, th->glowc, 1);
-    GfxCircle(G, x - r * 0.04, y - r * 0.04, r * 0.06, GC(255, 255, 255), 0.8);
-    GfxCircle(G, x, y, r * 0.35, th->glowc, 0.12 + 0.1 * th->glow);
-}
-
-static void DrawPit(Pen *p, const Obj *o) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    double r = o->r * 0.7, x = o->x, y = o->y;
-    GfxCircle(G, x, y, r * 1.25, Shade(th->wall, 0.8), 1);
-    GfxCircle(G, x, y, r * 1.12, th->trim, 1);
-    GfxCircle(G, x, y, r * 1.05, GC(18, 12, 16), 1);
-    for (int i = 0; i < 5; i++) GfxEllipseS(G, x, y, r * (1.0 - i * 0.17), r * (1.0 - i * 0.17), Mix(GC(20, 10, 16), th->glowc, i / 5.0 * 0.8), Mix(GC(20, 10, 16), th->glowc, i / 5.0 * 0.8), 1);
-    for (int i = 0; i < 8; i++) { double a = i * 0.785 + U01(o->h, 4); GfxLine(G, x + cos(a) * r * 1.2, y + sin(a) * r * 1.2, x + cos(a) * r * 1.5, y + sin(a) * r * 1.5, 6, Shade(th->st1, 0.9)); }
-    for (int i = 0; i < 12; i++) { double a = i * 0.5236; GfxCircle(G, x + cos(a) * r * 1.35, y + sin(a) * r * 1.35, 4, th->glowc, 1); }
-    GfxCircle(G, x, y, r * 2.0, th->glowc, 0.08);
-}
-
-static void DrawFountain(Pen *p, const Obj *o) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    double r = o->r * 0.7, x = o->x, y = o->y;
-    Shadow(G, x, y, r, r, 0.3);
-    GfxCircle(G, x, y, r, Shade(th->st3, 0.8), 1);
-    GfxCircle(G, x, y, r * 0.92, th->st2, 1);
-    GfxCircle(G, x, y, r * 0.82, th->water, 1);
-    RotEll(G, x - r * 0.1, y - r * 0.1, r * 0.6, r * 0.5, 0.5, Shade(th->water, 1.12), Shade(th->water, 0.95));
-    GfxRing(G, x, y, r * 0.5, r * 0.5, 2, GC(255, 255, 255), 0.5);
-    GfxCircle(G, x, y, r * 0.22, th->st2, 1); GfxCircle(G, x - 2, y - 2, r * 0.13, Shade(th->st2, 1.15), 1);
-    GfxCircle(G, x, y, r * 0.06, GC(240, 250, 255), 1);
-}
-
-static void DrawCrystals(Pen *p, const Obj *o) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    for (int i = 0; i < 9; i++) {
-        double a = U01(o->h, i) * 6.283, d = o->r * 0.6 * U01(o->h, i + 9), l = 40 + 70 * U01(o->h, i + 18), rot = U01(o->h, i + 27) * 6.283;
-        double x = o->x + cos(a) * d, y = o->y + sin(a) * d;
-        unsigned c = i % 3 == 0 ? th->leaf2 : th->leaf1;
-        GfxCircle(G, x, y, l * 0.7, c, 0.10);
-        double pt[8] = { x + cos(rot) * l, y + sin(rot) * l, x + cos(rot + 1.7) * l * 0.28, y + sin(rot + 1.7) * l * 0.28, x - cos(rot) * l * 0.4, y - sin(rot) * l * 0.4, x + cos(rot - 1.7) * l * 0.28, y + sin(rot - 1.7) * l * 0.28 };
-        GfxPoly(G, pt, 4, Shade(c, 0.8), 1);
-        double q[6] = { pt[0], pt[1], pt[2], pt[3], x, y };
-        GfxPoly(G, q, 3, Shade(c, 1.2), 1);
-    }
-}
-
-static void DrawIvy(Pen *p, double x, double y, double r, unsigned h) {
-    const Theme *th = &p->c->th;
-    for (int i = 0; i < 12; i++) GfxCircle(p->G, x + (U01(h, i) - 0.5) * r * 1.8, y + (U01(h, i + 12) - 0.5) * r * 1.8, 8 + 10 * U01(h, i + 24), Mix(th->leaf1, th->leaf2, U01(h, i)), 0.9);
-}
-
-static void DrawSmall(Pen *p, const Obj *o) {
-    const Theme *th = &p->c->th; Gfx *G = p->G;
-    double x = o->x, y = o->y, r = o->r; unsigned h = o->h;
-    switch (o->type) {
-    case OS_FLOWER: { unsigned fc[4] = { GC(240, 220, 90), GC(240, 240, 250), GC(220, 90, 120), GC(150, 120, 230) };
-        for (int i = 0; i < 3; i++) { double fx = x + (U01(h, i) - 0.5) * r * 2, fy = y + (U01(h, i + 3) - 0.5) * r * 2; GfxCircle(G, fx, fy, 4.5, fc[(h >> 3) & 3], 1); GfxCircle(G, fx, fy, 1.6, GC(250, 200, 60), 1); } } break;
-    case OS_PEBBLES: for (int i = 0; i < 4; i++) GfxCircle(G, x + (U01(h, i) - 0.5) * r * 2, y + (U01(h, i + 4) - 0.5) * r * 2, 3 + 3 * U01(h, i + 8), Shade(th->st1, 0.7 + 0.4 * U01(h, i)), 1); break;
-    case OS_TUFT: for (int i = 0; i < 6; i++) { double a = -1.57 + (i - 2.5) * 0.28; GfxLine(G, x, y, x + cos(a) * r * 1.2, y + sin(a) * r * 1.2, 2, Shade(th->leaf1, 0.9 + 0.3 * U01(h, i))); } break;
-    case OS_BONES: GfxCapsule(G, x - r, y - r * 0.3, x + r, y + r * 0.3, 2.6, 2.6, GC(226, 220, 200), 1); GfxCircle(G, x - r, y - r * 0.3, 4, GC(226, 220, 200), 1); GfxCircle(G, x + r, y + r * 0.3, 4, GC(226, 220, 200), 1); break;
-    case OS_SHARD: { double a = U01(h, 4) * 6.283; double pt[6] = { x + cos(a) * r * 1.3, y + sin(a) * r * 1.3, x + cos(a + 2.1) * r * 0.5, y + sin(a + 2.1) * r * 0.5, x + cos(a + 4.2) * r * 0.5, y + sin(a + 4.2) * r * 0.5 };
-        GfxCircle(G, x, y, r * 1.2, th->glowc, 0.12); GfxPoly(G, pt, 3, th->glowc, 0.95); } break;
-    }
-}
-
-static void DrawObject(Pen *p, const Obj *o) {
-    const Theme *th = &p->c->th;
-    switch (o->type) {
-    case OB_HOUSE: DrawHouse(p, o, 0); break;
-    case OB_RUINHOUSE: DrawHouse(p, o, 1); break;
-    case OB_POND: DrawPond(p, o); break;
-    case OB_GARDEN: DrawGarden(p, o); break;
-    case OB_DOME: DrawDome(p, o); break;
-    case OB_PIT: DrawPit(p, o); break;
-    case OB_FOUNTAIN: DrawFountain(p, o); break;
-    case OB_CRYSTALS: DrawCrystals(p, o); break;
-    case OB_STATUE: DrawStatue(p, o->x, o->y, o->r * 0.5, o->h, 1); break;
-    case OB_GROVE: {
-        int n = 6 + (int)(o->h & 3);
-        for (int i = 0; i < n; i++) {
-            double a = U01(o->h, 2 + i) * 6.283, d = o->r * 0.75 * sqrt(U01(o->h, 12 + i));
-            DrawTree(p, o->x + cos(a) * d, o->y + sin(a) * d, 70 + 40 * U01(o->h, 22 + i), GfxHash(o->h, i));
-        }
-    } break;
-    case OM_TREE: DrawTree(p, o->x, o->y, o->r, o->h); break;
-    case OM_BUSH: DrawBush(p, o->x, o->y, o->r, o->h); break;
-    case OM_ROCK: DrawRock(p, o->x, o->y, o->r, o->h, th->st1); break;
-    case OM_COLUMN: DrawColumn(p, o->x, o->y, o->r * 0.55, o->h, 0); break;
-    case OM_FALLEN: DrawFallen(p, o->x, o->y, o->r, o->h); break;
-    case OM_BRAZIER: DrawBrazier(p, o->x, o->y, o->r * 0.6, o->h); break;
-    case OM_IVY: DrawIvy(p, o->x, o->y, o->r, o->h); break;
-    case OM_STUMP: GfxCircle(p->G, o->x, o->y, o->r * 0.3, Shade(th->trunk, 0.7), 1); GfxCircle(p->G, o->x, o->y, o->r * 0.24, Shade(th->trunk, 1.3), 1); GfxRing(p->G, o->x, o->y, o->r * 0.14, o->r * 0.14, 1.5, Shade(th->trunk, 0.8), 1); break;
-    case OD_BARREL: DrawBarrel(p, o->x, o->y, o->r, o->h); break;
-    case OD_CRATE: DrawCrate(p, o->x, o->y, o->r, o->h); break;
-    case OD_CART: DrawCart(p, o->x, o->y, o->r, o->h); break;
-    case OD_RUBBLE: DrawRubble(p, o->x, o->y, o->r, o->h); break;
-    case OD_PEDESTAL: DrawPedestal(p, o->x, o->y, o->r, o->h); break;
-    case OD_BRAZIER: DrawBrazier(p, o->x, o->y, o->r * 0.8, o->h); break;
-    case OD_STUB: DrawColumn(p, o->x, o->y, o->r * 0.8, o->h, 1); break;
-    case OD_STATUE: DrawStatue(p, o->x, o->y, o->r * 1.6, o->h, 0); break;
-    default: if (o->type >= OS_FLOWER && o->type < OD_BARREL) DrawSmall(p, o); break;
-    }
-}
-
-/* ================================================================== */
-/* Torbögen (Overlay)                                                 */
-/* ================================================================== */
-
-static void DrawArch(Pen *p, double x, double y, double dx, double dy, unsigned h) {
-    const Theme *th = &p->c->th; Gfx *G = p->G, *O = p->O;
-    double nx = -dy, ny = dx, ang = atan2(dy, dx) + 1.5708;
-    double half = PATH_HALF + 38;
-    unsigned st = Mix(th->st2, th->wall, 0.5);
-    for (int s = -1; s <= 1; s += 2) {                           /* Pfeiler: Fuß im Boden, Kopf im Overlay */
-        double px = x + nx * s * (PATH_HALF + 12), py = y + ny * s * (PATH_HALF + 12);
-        GfxBox(G, px + 8, py + 10, 38, 38, ang, GC(0, 0, 0), 0.35);
-        GfxBox(G, px, py, 36, 36, ang, Shade(st, 0.7), 1);
-        GfxBox(O, px, py, 40, 40, ang, Shade(st, 0.85), 1);
-        GfxBox(O, px - 2, py - 2, 31, 31, ang, Shade(st, 1.12), 1);
-    }
-    GfxBox(O, x, y, half, 24, ang, Shade(st, 0.78), 1);       /* Querbalken (Bogenkrone von oben) */
-    GfxBox(O, x, y, half - 8, 17, ang, Shade(st, 1.02), 1);
-    GfxBox(O, x - 1, y - 2, half - 20, 7, ang, Shade(st, 1.2), 1);
-    for (int i = -3; i <= 3; i++) { double q = i * (half - 40) / 3.0; GfxLine(O, x + nx * q - dx * 15, y + ny * q - dy * 15, x + nx * q + dx * 15, y + ny * q + dy * 15, 2, Shade(st, 0.75)); }
-    GfxBox(O, x, y, 22, 22, ang, th->trim, 1);                                  /* Schlussstein */
-    GfxBox(O, x, y, 15, 15, ang, Shade(th->trim, 0.7), 1);
-    if (th->glow > 0.3) GfxCircle(O, x, y, 8, th->glowc, 1);
-    if (th->decay > 0.4) for (int i = 0; i < 4; i++) {                          /* Efeu / Risse */
-        double q = (U01(h, i) - 0.5) * 2 * (half - 30);
-        GfxCircle(O, x + nx * q, y + ny * q, 10 + 8 * U01(h, i + 4), th->decay < 0.8 ? th->leaf1 : GC(70, 20, 20), 0.9);
-    }
-    p->overlayUsed = 1;
-}
-
-/* Position und Richtung aller Torbögen entlang der Wegstücke (deterministisch) */
-static int ArchAt(const Ctx *c, int seg, int k, double *x, double *y, double *dx, double *dy) {
+/* Hintergrund hinter den Figuren */
+static unsigned BackPixel(const Ctx *c, double lx, double ly, int tx, int ty) {
+    const Theme *th = &c->th;
     const MapLayout *L = c->L;
-    if (L->sNode[seg] < 0) return 0;
-    double ax = L->sax[seg], ay = L->say[seg], bx = L->sbx[seg], by = L->sby[seg];
-    double len = hypot(bx - ax, by - ay);
-    int n = (int)(len / 1800);
-    if (k >= n) return 0;
-    unsigned h = GfxHash(GfxHash(seg, k), c->seed + 4242);
-    if ((h & 1023) / 1023.0 > c->th.arches * 0.5) return 0;
-    double t = (k + 0.5) / n;
-    if (t * len < 600 || (1 - t) * len < 600) return 0;
-    *x = ax + (bx - ax) * t; *y = ay + (by - ay) * t;
-    *dx = (bx - ax) / len; *dy = (by - ay) / len;
-    return 1;
+    if (IsOutdoor(L, tx, ty)) {
+        double bottom = (L->oy + CH - 1) * MG_TILE, k = ly / bottom;
+        unsigned top = c->style == MAPSTYLE_FIELD && c->variant >= 7 ? GC(26, 10, 36) : GC(84, 140, 210);
+        unsigned low = c->style == MAPSTYLE_FIELD && c->variant >= 7 ? Mix(th->g1, GC(90, 30, 50), 0.5) : Mix(th->g2, GC(220, 232, 240), 0.72);
+        unsigned col = Mix(top, low, k < 0 ? 0 : k > 1 ? 1 : k);
+        double cloud = Fbm(lx / 420.0, ly / 150.0, c->seed + 90);
+        if (cloud > 0.58) col = Mix(col, GC(250, 250, 255), (cloud - 0.58) * 2.2 * (1.0 - th->glow * 0.7));
+        double hill = bottom - 90 - 120 * Fbm(lx / 560.0, 3.0, c->seed + 91);
+        if (ly > hill) col = Mix(col, th->g1, 0.55);
+        double hill2 = bottom - 40 - 90 * Fbm(lx / 260.0, 9.0, c->seed + 92);
+        if (ly > hill2) col = Mix(col, Shade(th->g1, 0.75), 0.72);
+        return col;
+    }
+    if (IsBuilt(c, tx, ty)) {
+        double row = floor(ly / 48.0), shift = fmod(row, 2.0) * 48.0;
+        double gx = fmod(lx + shift, 96.0), gy = ly - row * 48.0;
+        unsigned col = Shade(Mix(th->wall, th->gap, 0.62), 0.78 + 0.22 * Fbm(lx / 190.0, ly / 190.0, c->seed + 6));
+        if (gx < 3 || gy < 3) col = Shade(col, 0.72);
+        return col;
+    }
+    double n = Fbm(lx / 210.0, ly / 210.0, c->seed + 31), m = VNoise(lx / 46.0, ly / 46.0, c->seed + 32);
+    unsigned col = Mix(Shade(th->g3, 0.42), Shade(th->g1, 0.46), n);
+    col = Shade(col, 0.86 + 0.28 * m);
+    return col;
 }
 
-/* ================================================================== */
-/* Chunk berechnen                                                    */
-/* ================================================================== */
+/* Kachel-Art, wie sie im Bild erscheint: Scheinwände/Geheimräume sehen im Overlay wie Fels aus */
+static int LooksSolid(int t) { return t == MT_SOLID || t == MT_SECRET; }
 
-typedef struct { Obj *a; int n, cap; } ObjList;
-static void ObjPush(ObjList *l, const Obj *o) {
-    if (l->n == l->cap) { l->cap = l->cap ? l->cap * 2 : 64; l->a = (Obj *)realloc(l->a, (size_t)l->cap * sizeof(Obj)); }
-    l->a[l->n++] = *o;
-}
-
-typedef int (*ObjFn)(const Ctx *, int, int, Obj *);
-static void Gather(const Ctx *c, ObjList *out, ObjFn fn, double cell, double margin, double x0, double y0, double x1, double y1) {
-    int i0 = (int)floor((x0 - margin) / cell), i1 = (int)floor((x1 + margin) / cell);
-    int j0 = (int)floor((y0 - margin) / cell), j1 = (int)floor((y1 + margin) / cell);
-    for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) { Obj o; if (fn(c, i, j, &o)) ObjPush(out, &o); }
-}
-
-static void FillCircle(unsigned char *coll, int S, double cx, double cy, double r) {
-    int x0 = (int)floor(cx - r), x1 = (int)ceil(cx + r), y0 = (int)floor(cy - r), y1 = (int)ceil(cy + r);
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 >= S) x1 = S - 1;
-    if (y1 >= S) y1 = S - 1;
-    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) { double dx = x + 0.5 - cx, dy = y + 0.5 - cy; if (dx * dx + dy * dy <= r * r) coll[(size_t)y * S + x] = 1; }
+/* Ausstattung je Kachel. Alle Teile ragen höchstens zwei Kacheln über ihre eigene hinaus. */
+static void DrawTileDecor(Pen *p, int tx, int ty) {
+    const Ctx *c = p->c;
+    const MapLayout *L = c->L;
+    const Theme *th = &c->th;
+    Gfx *G = p->G, *O = p->O;
+    int t = TileGet(L, tx, ty);
+    double x = tx * MG_TILE, y = ty * MG_TILE, T = MG_TILE;
+    unsigned h = H2(c, 7, tx, ty);
+    if (t == MT_LADDER) {
+        unsigned wd = Shade(Mix(th->trunk, GC(190, 140, 80), 0.45), 1.05);
+        GfxLine(G, x + 14, y, x + 14, y + T, 8, Shade(wd, 0.55)); GfxLine(G, x + 50, y, x + 50, y + T, 8, Shade(wd, 0.55));
+        GfxLine(G, x + 13, y, x + 13, y + T, 4, wd); GfxLine(G, x + 49, y, x + 49, y + T, 4, wd);
+        for (int k = 0; k < 4; k++) { GfxLine(G, x + 14, y + 8 + k * 16, x + 50, y + 8 + k * 16, 7, Shade(wd, 0.55)); GfxLine(G, x + 14, y + 7 + k * 16, x + 50, y + 7 + k * 16, 3, wd); }
+        return;
+    }
+    if (t == MT_ROPE) {
+        unsigned rp = Mix(GC(206, 172, 110), th->trunk, 0.25);
+        GfxLine(G, x + 32, y, x + 32, y + T, 9, Shade(rp, 0.55));
+        GfxLine(G, x + 32, y, x + 32, y + T, 5, rp);
+        for (int k = 0; k < 5; k++) GfxLine(G, x + 28, y + k * 13 + 8, x + 36, y + k * 13 + 2, 2.5, Shade(rp, 0.7));
+        if (TileGet(L, tx, ty - 1) != MT_ROPE) { GfxCircle(G, x + 32, y + 4, 8, Shade(rp, 0.6), 1); GfxCircle(G, x + 32, y + 4, 4, rp, 1); }
+        return;
+    }
+    if (t == MT_PLATFORM) {
+        unsigned wd = c->style == MAPSTYLE_FIELD ? Shade(Mix(th->trunk, GC(176, 128, 74), 0.4), 1.0) : Mix(th->st2, th->trim, 0.2);
+        GfxRRect(G, x, y, x + T, y + 18, 3, Shade(wd, 0.55), 1);
+        GfxRRect(G, x + 1, y + 1, x + T - 1, y + 13, 2, wd, 1);
+        GfxLine(G, x + 2, y + 3, x + T - 2, y + 3, 2, Shade(wd, 1.3));
+        if (TileGet(L, tx - 1, ty) != MT_PLATFORM) GfxLine(G, x + 6, y + 16, x + 24, y + 38, 6, Shade(wd, 0.6));
+        if (TileGet(L, tx + 1, ty) != MT_PLATFORM) GfxLine(G, x + 58, y + 16, x + 40, y + 38, 6, Shade(wd, 0.6));
+        return;
+    }
+    if (t != MT_AIR && t != MT_SECRET) return;
+    int below = TileGet(L, tx, ty + 1), above = TileGet(L, tx, ty - 1);
+    double u = U01(h, 1);
+    if (below == MT_SOLID) {                                        /* auf dem Boden */
+        double gy = y + T;
+        if (IsOutdoor(L, tx, ty)) {
+            if (u < 0.07 * (0.4 + th->trees)) {                     /* Baum im Hintergrund */
+                double r = 30 + 26 * U01(h, 2);
+                GfxLine(G, x + 32, gy, x + 32, gy - r * 2.1, 12, Shade(th->trunk, 0.9));
+                if (th->tree == TREE_DEAD || th->tree == TREE_EMBER) {
+                    for (int k = 0; k < 5; k++) { double a = -2.6 + k * 0.5; GfxLine(G, x + 32, gy - r * 1.7, x + 32 + cos(a) * r, gy - r * 1.7 + sin(a) * r, 5, th->trunk); }
+                    if (th->tree == TREE_EMBER) GfxCircle(G, x + 32, gy - r * 2.1, 7, th->glowc, 0.8);
+                } else if (th->tree == TREE_CONIFER || th->tree == TREE_SNOW) {
+                    for (int k = 0; k < 4; k++) { double w = r * (1.0 - k * 0.2), by = gy - r * 0.9 - k * r * 0.55; double pt[6] = { x + 32 - w, by, x + 32 + w, by, x + 32, by - r * 0.9 }; GfxPoly(G, pt, 3, Mix(th->leaf1, th->leaf2, k / 3.0), 1); }
+                } else {
+                    for (int k = 0; k < 6; k++) GfxCircle(G, x + 32 + (U01(h, 3 + k) - 0.5) * r * 1.5, gy - r * 2.2 + (U01(h, 10 + k) - 0.5) * r, r * 0.55, Mix(th->leaf1, th->leaf2, U01(h, 20 + k)), 1);
+                }
+            }
+        } else if (u < 0.035) {                                     /* Fass / Kiste / Säulenstumpf (Deko hinten) */
+            if (c->style == MAPSTYLE_FIELD) { unsigned wd = Shade(th->trunk, 1.15); GfxRRect(G, x + 14, gy - 46, x + 50, gy, 8, Shade(wd, 0.6), 1); GfxRRect(G, x + 17, gy - 43, x + 47, gy - 2, 7, wd, 1); GfxLine(G, x + 14, gy - 34, x + 50, gy - 34, 4, GC(70, 66, 64)); GfxLine(G, x + 14, gy - 12, x + 50, gy - 12, 4, GC(70, 66, 64)); }
+            else { GfxRRect(G, x + 14, gy - 58, x + 50, gy, 3, Shade(th->st2, 0.7), 1); GfxRRect(G, x + 10, gy - 66, x + 54, gy - 56, 2, Shade(th->st1, 0.85), 1); GfxCircle(G, x + 32, gy - 76, 9, th->glowc, 0.9); }
+        } else if (u < 0.05 && th->ponds > 0) {                     /* Pfütze / Lache */
+            GfxEllipse(G, x + 32, gy - 2, 38, 7, th->water, 0.9);
+        }
+        double v = U01(h, 30);                                      /* Vordergrund: die Figuren laufen dahinter */
+        if (v < 0.10) {
+            unsigned lc = th->pond == POND_ICE ? GC(220, 234, 248) : Mix(th->leaf1, th->verge, 0.4);
+            for (int k = 0; k < 7; k++) { double bx = x + 8 + k * 8; GfxLine(O, bx, gy + 2, bx + (U01(h, 40 + k) - 0.5) * 14, gy - 16 - 18 * U01(h, 50 + k), 3.2, Shade(lc, 0.85 + 0.3 * U01(h, k))); }
+            p->overlayUsed = 1;
+        } else if (v < 0.125) {                                     /* Busch bzw. Schutthaufen */
+            for (int k = 0; k < 6; k++) GfxCircle(O, x + 32 + (U01(h, 40 + k) - 0.5) * 56, gy - 8 - 20 * U01(h, 50 + k), 14 + 8 * U01(h, 60 + k), c->style == MAPSTYLE_FIELD ? Mix(th->leaf1, th->leaf2, U01(h, k)) : Shade(th->st3, 0.7 + 0.5 * U01(h, k)), 1);
+            p->overlayUsed = 1;
+        } else if (v < 0.138 && above == MT_AIR && TileGet(L, tx, ty - 2) == MT_AIR && !IsOutdoor(L, tx, ty)) {    /* Säule im Vordergrund */
+            double top = y - 2 * T;
+            while (TileGet(L, tx, (int)(top / T) - 1) == MT_AIR && top > y - 6 * T) top -= T;
+            unsigned st = Mix(th->st2, th->wall, 0.45);
+            GfxRRect(O, x + 16, top, x + 48, gy, 2, Shade(st, 0.62), 1);
+            GfxRRect(O, x + 20, top, x + 36, gy, 2, Shade(st, 0.85), 1);
+            GfxRRect(O, x + 8, gy - 14, x + 56, gy, 3, Shade(st, 0.75), 1);
+            GfxRRect(O, x + 8, top, x + 56, top + 14, 3, Shade(st, 0.75), 1);
+            p->overlayUsed = 1;
+        }
+    }
+    if (above == MT_SOLID && !IsOutdoor(L, tx, ty)) {               /* an der Decke */
+        double v = U01(h, 31);
+        if (v < 0.07) {                                             /* Ranken (Vordergrund) */
+            double len = 34 + 90 * U01(h, 32);
+            for (int k = 0; k < 2; k++) {
+                double bx = x + 18 + k * 26, px = bx;
+                for (double d = 0; d < len * (1.0 - 0.3 * k); d += 12) { double nx = bx + sin(d * 0.07 + k + (h & 7)) * 7; GfxLine(O, px, y + d, nx, y + d + 13, 3, Shade(th->leaf1, 0.75)); GfxCircle(O, nx + 4, y + d + 9, 4.5, Mix(th->leaf1, th->leaf2, U01(h, (int)d)), 1); px = nx; }
+            }
+            p->overlayUsed = 1;
+        } else if (v < 0.12) {                                      /* Tropfstein bzw. Kette mit Schale */
+            if (c->style == MAPSTYLE_FIELD) { double pt[6] = { x + 12, y, x + 44, y, x + 28 + 8 * U01(h, 33), y + 30 + 30 * U01(h, 34) }; GfxPoly(G, pt, 3, Shade(th->g3, 0.8), 1); }
+            else { for (int k = 0; k < 5; k++) GfxRing(G, x + 32, y + 6 + k * 13, 4, 8, 2.5, GC(90, 86, 84), 1); GfxEllipse(G, x + 32, y + 76, 17, 7, th->trim, 1); GfxCircle(G, x + 32, y + 68, 9, th->glowc, 0.9); GfxCircle(G, x + 32, y + 68, 30, th->glowc, 0.14); }
+        }
+    }
+    if (t == MT_AIR && below == MT_AIR && above == MT_AIR && !IsOutdoor(L, tx, ty)) {   /* an der Wand */
+        double v = U01(h, 35);
+        if (v < 0.014) {                                            /* Fackel */
+            GfxCircle(G, x + 32, y + 26, 70, th->glowc, 0.07); GfxCircle(G, x + 32, y + 26, 34, th->glowc, 0.14);
+            GfxLine(G, x + 32, y + 36, x + 32, y + 62, 8, th->trunk);
+            GfxEllipse(G, x + 32, y + 26, 9, 15, Mix(th->glowc, GC(255, 120, 30), 0.55), 1);
+            GfxEllipse(G, x + 32, y + 30, 5, 8, GC(255, 240, 190), 1);
+        } else if (v < 0.026 && IsBuilt(c, tx, ty)) {               /* Fenster */
+            GfxRRect(G, x + 14, y + 4, x + 50, y + 62, 17, Shade(th->trim, 0.8), 1);
+            GfxRRect(G, x + 18, y + 8, x + 46, y + 58, 14, Mix(GC(18, 20, 44), th->glowc, 0.22), 1);
+            GfxLine(G, x + 32, y + 8, x + 32, y + 58, 3, Shade(th->trim, 0.7)); GfxLine(G, x + 18, y + 34, x + 46, y + 34, 3, Shade(th->trim, 0.7));
+        } else if (v < 0.03 && !IsBuilt(c, tx, ty)) {               /* Kristalle */
+            unsigned cc = (h & 1) ? th->glowc : th->leaf2;
+            GfxCircle(G, x + 32, y + 40, 46, cc, 0.10);
+            for (int k = 0; k < 4; k++) { double bx = x + 14 + k * 12, hh = 18 + 30 * U01(h, 40 + k); double pt[6] = { bx - 7, y + 58, bx + 7, y + 58, bx + (k - 1.5) * 7, y + 58 - hh }; GfxPoly(G, pt, 3, Shade(cc, 0.8 + 0.12 * k), 0.95); }
+        }
+    }
 }
 
 static void RenderCore(const Ctx *c, int cx, int cy, int S, unsigned char *coll, unsigned *ground, unsigned *overlay, int *hasOverlay) {
     const MapLayout *L = c->L;
-    double wx0 = (double)cx * S, wy0 = (double)cy * S;
-    double lx0 = wx0 - c->wox, ly0 = wy0 - c->woy;
-    ObjList decor = { 0 };
-    Gather(c, &decor, DecorObjAt, DECORCELL, 60, lx0, ly0, lx0 + S, ly0 + S);
+    const Theme *th = &c->th;
+    double lx0 = (double)cx * S - c->wox, ly0 = (double)cy * S - c->woy;
     if (coll) {
-        for (int y = 0; y < S; y += 2) for (int x = 0; x < S; x += 2) {
-            unsigned char b = PathField(L, lx0 + x + 1, ly0 + y + 1, NULL, NULL) >= 0 ? 1 : 0;
-            coll[(size_t)y * S + x] = b; coll[(size_t)y * S + x + 1] = b; coll[(size_t)(y + 1) * S + x] = b; coll[(size_t)(y + 1) * S + x + 1] = b;
-        }
-        for (int i = 0; i < decor.n; i++) FillCircle(coll, S, decor.a[i].x - lx0, decor.a[i].y - ly0, decor.a[i].r + 3);
+        for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+            coll[(size_t)y * S + x] = TileGet(L, (int)floor((lx0 + x) / MG_TILE), (int)floor((ly0 + y) / MG_TILE)) == MT_SOLID;
     }
-    if (ground) {
-        Gfx G = { S, S, lx0, ly0, ground }, O = { S, S, lx0, ly0, overlay };
-        memset(overlay, 0, (size_t)S * S * 4);
-        for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) {
-            double lx = lx0 + x + 0.5, ly = ly0 + y + 0.5;
-            int seg; double t;
-            if (lx < 0 || ly < 0 || lx >= L->conf.width || ly >= L->conf.height) { ground[(size_t)y * S + x] = GC(10, 8, 12) | 0xFF000000u; continue; }
-            double v = PathField(L, lx, ly, &seg, &t);
-            ground[(size_t)y * S + x] = GroundPixel(c, lx, ly, v, seg, t) | 0xFF000000u;
+    if (!ground) return;
+    int any = 0;
+    memset(overlay, 0, (size_t)S * S * 4);
+    for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) {
+        double lx = lx0 + x + 0.5, ly = ly0 + y + 0.5;
+        size_t at = (size_t)y * S + x;
+        if (lx < 0 || ly < 0 || lx >= L->conf.width || ly >= L->conf.height) { ground[at] = GC(10, 8, 12) | 0xFF000000u; continue; }
+        int tx = (int)(lx / MG_TILE), ty = (int)(ly / MG_TILE);
+        int t = TileGet(L, tx, ty);
+        double gx = lx - tx * MG_TILE, gy = ly - ty * MG_TILE;
+        unsigned col;
+        if (t == MT_SOLID) {
+            int built = c->style != MAPSTYLE_FIELD;
+            col = RockPixel(c, lx, ly, built);
+            int up = TileGet(L, tx, ty - 1);
+            if (!LooksSolid(up)) {                                  /* begehbare Oberkante */
+                double edge = 11 + 6 * VNoise(lx / 13.0, ty * 3.1, c->seed + 44);
+                if (c->style == MAPSTYLE_TEMPLE) { if (gy < 14) col = gy < 4 ? th->trim : Mix(th->st1, th->st2, 0.5); else if (gy < 19) col = Shade(col, 0.6); }
+                else if (built) { if (gy < 15) col = Shade(Mix(th->st1, th->st2, (GfxHash((unsigned)(lx / 40), ty) & 255) / 255.0), gy < 4 ? 1.2 : 0.95); else if (gy < 19) col = Shade(col, 0.6); }
+                else if (gy < edge) col = Shade(Mix(th->verge, th->g2, VNoise(lx / 7.0, ly / 7.0, c->seed + 45)), gy < 4 ? 1.22 : 1.0);
+                else if (gy < edge + 16) col = Mix(col, th->g3, 0.5);
+            } else if (!LooksSolid(TileGet(L, tx, ty + 1)) && gy > MG_TILE - 8) col = Shade(col, 0.55);
+            if ((!LooksSolid(TileGet(L, tx - 1, ty)) && gx < 5) || (!LooksSolid(TileGet(L, tx + 1, ty)) && gx > MG_TILE - 5)) col = Shade(col, 0.66);
+        } else {
+            col = BackPixel(c, lx, ly, tx, ty);
+            double dark = 1.0;                                      /* Schatten an Decke und Wänden */
+            if (TileGet(L, tx, ty - 1) == MT_SOLID && gy < 26) dark *= 0.62 + 0.38 * gy / 26.0;
+            if (TileGet(L, tx - 1, ty) == MT_SOLID && gx < 18) dark *= 0.72 + 0.28 * gx / 18.0;
+            if (TileGet(L, tx + 1, ty) == MT_SOLID && gx > MG_TILE - 18) dark *= 0.72 + 0.28 * (MG_TILE - gx) / 18.0;
+            if (dark < 1.0) col = Shade(col, dark);
         }
-        Pen pen = { &G, &O, c, 0 };
-        ObjList sm = { 0 }, bg = { 0 }, md = { 0 };
-        Gather(c, &sm, SmallObjAt, SMALLCELL, 40, lx0, ly0, lx0 + S, ly0 + S);
-        Gather(c, &bg, BigObjAt, BIGCELL, 420, lx0, ly0, lx0 + S, ly0 + S);
-        Gather(c, &md, MedObjAt, MEDCELL, 170, lx0, ly0, lx0 + S, ly0 + S);
-        for (int i = 0; i < sm.n; i++) DrawObject(&pen, &sm.a[i]);
-        for (int i = 0; i < bg.n; i++) DrawObject(&pen, &bg.a[i]);
-        for (int i = 0; i < decor.n; i++) DrawObject(&pen, &decor.a[i]);
-        for (int i = 0; i < md.n; i++) DrawObject(&pen, &md.a[i]);
-        /* Torbögen: Wegstücke nahe am Chunk */
-        int gx0 = (int)floor((lx0 - 400) / CELL), gx1 = (int)floor((lx0 + S + 400) / CELL), gy0 = (int)floor((ly0 - 400) / CELL), gy1 = (int)floor((ly0 + S + 400) / CELL);
-        if (gx0 < 0) gx0 = 0;
-        if (gy0 < 0) gy0 = 0;
-        if (gx1 >= L->gw) gx1 = L->gw - 1;
-        if (gy1 >= L->gh) gy1 = L->gh - 1;
-        for (int gy = gy0; gy <= gy1; gy++) for (int gx = gx0; gx <= gx1; gx++) {
-            int ci = gy * L->gw + gx;
-            for (int k = L->cellStart[ci]; k < L->cellStart[ci + 1]; k++) {
-                int s = L->cellList[k];
-                if (L->sNode[s] < 0) continue;
-                int na = (int)(hypot(L->sbx[s] - L->sax[s], L->sby[s] - L->say[s]) / 1800);
-                for (int a = 0; a < na; a++) {
-                    double x, y, dx, dy;
-                    if (!ArchAt(c, s, a, &x, &y, &dx, &dy)) continue;
-                    if (x < lx0 - 420 || x > lx0 + S + 420 || y < ly0 - 420 || y > ly0 + S + 420) continue;
-                    if ((int)floor(x / CELL) != gx || (int)floor(y / CELL) != gy) continue;      /* je Torbogen nur einmal */
-                    DrawArch(&pen, x, y, dx, dy, GfxHash(s, a));
-                }
-            }
-        }
-        int any = pen.overlayUsed;
-        *hasOverlay = any;
-        free(sm.a); free(bg.a); free(md.a);
+        ground[at] = col | 0xFF000000u;
     }
-    free(decor.a);
+    Gfx G = { S, S, lx0, ly0, ground }, O = { S, S, lx0, ly0, overlay };
+    Pen pen = { &G, &O, c, 0 };
+    int tx0 = (int)floor(lx0 / MG_TILE) - 2, tx1 = (int)floor((lx0 + S) / MG_TILE) + 2;
+    int ty0 = (int)floor(ly0 / MG_TILE) - 2, ty1 = (int)floor((ly0 + S) / MG_TILE) + 7;
+    if (tx0 < 1) tx0 = 1;
+    if (ty0 < 1) ty0 = 1;
+    if (tx1 > L->tw - 2) tx1 = L->tw - 2;
+    if (ty1 > L->th - 2) ty1 = L->th - 2;
+    for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) DrawTileDecor(&pen, tx, ty);
+    any = pen.overlayUsed;
+    /* Scheinwände und Geheimräume: im Overlay wie Fels, die Figuren verschwinden darin */
+    for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) {
+        double lx = lx0 + x + 0.5, ly = ly0 + y + 0.5;
+        if (lx < 0 || ly < 0) continue;
+        int tx = (int)(lx / MG_TILE), ty = (int)(ly / MG_TILE);
+        if (TileGet(L, tx, ty) != MT_SECRET) continue;
+        int built = c->style != MAPSTYLE_FIELD;
+        unsigned col = RockPixel(c, lx, ly, built);
+        double crack = fabs(VNoise(lx / 30.0, ly / 30.0, c->seed + 77) - 0.5);       /* feine Risse als Hinweis */
+        if (crack < 0.012) col = Shade(col, 0.6);
+        overlay[(size_t)y * S + x] = col | 0xFF000000u;
+        any = 1;
+    }
+    if (hasOverlay) *hasOverlay = any;
 }
 
 /* ================================================================== */
@@ -1334,7 +826,7 @@ const LayoutConf *MapgenLayoutConfOf(int idx) {
     return &gReg[idx].L->conf;
 }
 
-/* Marker (nur engine-intern, für Werkzeuge): Wegmitten, Wegpunkte, Monster-Spawns, Torbögen, Start, Kartenrand.
+/* Marker (nur engine-intern, für Werkzeuge): Wegbaum, Monster-Spawns, Kistenplätze, Start, Kartenrand.
  * rgba: S*S Pixel, wird transparent gefüllt und dann bemalt. */
 void MapgenRenderMarkers(int layoutIdx, int variant, int cx, int cy, int S, unsigned *rgba) {
     memset(rgba, 0, (size_t)S * S * 4);
@@ -1343,61 +835,43 @@ void MapgenRenderMarkers(int layoutIdx, int variant, int cx, int cy, int S, unsi
     const MapLayout *L = c.L;
     double lx0 = (double)cx * S - c.wox, ly0 = (double)cy * S - c.woy, lx1 = lx0 + S, ly1 = ly0 + S;
     Gfx G = { S, S, lx0, ly0, rgba };
-    const unsigned white = GC(255, 255, 255);
-    /* Kartenrand */
     double W = L->conf.width, H = L->conf.height;
     if (lx0 <= 12 && lx1 >= -12) GfxLine(&G, 0, -20, 0, H + 20, 10, GC(255, 60, 60));
     if (lx0 <= W + 12 && lx1 >= W - 12) GfxLine(&G, W, -20, W, H + 20, 10, GC(255, 60, 60));
     if (ly0 <= 12 && ly1 >= -12) GfxLine(&G, -20, 0, W + 20, 0, 10, GC(255, 60, 60));
     if (ly0 <= H + 12 && ly1 >= H - 12) GfxLine(&G, -20, H, W + 20, H, 10, GC(255, 60, 60));
-    /* Wegstücke: Mittellinien, Plätze als Ringe */
-    for (int s = 0; s < L->nSeg; s++) {
-        double r = L->sr[s] + 20;
-        double minx = fmin(L->sax[s], L->sbx[s]) - r, maxx = fmax(L->sax[s], L->sbx[s]) + r, miny = fmin(L->say[s], L->sby[s]) - r, maxy = fmax(L->say[s], L->sby[s]) + r;
-        if (maxx < lx0 || minx > lx1 || maxy < ly0 || miny > ly1) continue;
-        if (L->sNode[s] < 0) GfxRing(&G, L->sax[s], L->say[s], L->sr[s], L->sr[s], 6, GC(255, 255, 255), 0.7);
-        else {
-            GfxLine(&G, L->sax[s], L->say[s], L->sbx[s], L->sby[s], 8, L->kind[L->sNode[s]] ? GC(0, 170, 220) : GC(240, 200, 0));
-            double dx = L->sbx[s] - L->sax[s], dy = L->sby[s] - L->say[s], len = hypot(dx, dy);       /* Torbögen */
-            int n = (int)(len / 1800);
-            for (int k = 0; k < n; k++) {
-                double x, y, ddx, ddy;
-                if (!ArchAt(&c, s, k, &x, &y, &ddx, &ddy)) continue;
-                if (x < lx0 - 300 || x > lx1 + 300 || y < ly0 - 300 || y > ly1 + 300) continue;
-                GfxBox(&G, x, y, PATH_HALF + 40, 14, atan2(ddy, ddx) + 1.5708, GC(190, 90, 255), 0.9);
-            }
-        }
+    for (int i = 1; i < L->nNode; i++) {
+        int p = L->parent[i];
+        GfxLine(&G, L->nx[i], L->ny[i], L->nx[p], L->ny[p], 8, L->kind[i] ? GC(0, 170, 220) : GC(240, 200, 0));
     }
-    /* Wegpunkte */
     for (int i = 0; i < L->nNode; i++) {
         double x = L->nx[i], y = L->ny[i];
         if (x < lx0 - 80 || x > lx1 + 80 || y < ly0 - 80 || y > ly1 + 80) continue;
         unsigned col = i == 0 ? GC(60, 230, 90) : i == L->boss ? GC(255, 40, 40) : L->kind[i] ? GC(0, 210, 255) : GC(255, 235, 40);
-        GfxCircle(&G, x, y, 58, white, 1);
-        GfxCircle(&G, x, y, 46, col, 1);
+        GfxCircle(&G, x, y, 34, GC(255, 255, 255), 1);
+        GfxCircle(&G, x, y, 26, col, 1);
     }
-    /* Monster-Spawns */
+    for (int i = 0; i < L->nChest; i++) {
+        double x = L->chest[i].x, y = L->chest[i].y;
+        if (x < lx0 - 40 || x > lx1 + 40 || y < ly0 - 40 || y > ly1 + 40) continue;
+        GfxRRect(&G, x - 14, y - 22, x + 14, y, 3, L->chest[i].rank == 2 ? GC(190, 90, 255) : GC(150, 100, 50), 1);
+    }
     for (int i = 0; i < L->nSpawn; i++) {
-        double x = L->spawn[i].x, y = L->spawn[i].y;
+        double x = L->spawn[i].x, y = L->spawn[i].y - 20;
         if (x < lx0 - 60 || x > lx1 + 60 || y < ly0 - 60 || y > ly1 + 60) continue;
         int role = L->spawn[i].role;
         unsigned col = role == SPAWN_BOSS ? GC(255, 0, 0) : role == SPAWN_MINIBOSS ? GC(255, 0, 255) : GC(255, 140, 0);
-        double r = role == SPAWN_BOSS ? 60 : role == SPAWN_MINIBOSS ? 40 : 22;
-        GfxCircle(&G, x, y, r + 6, GC(0, 0, 0), 0.8);
+        double r = role == SPAWN_BOSS ? 44 : role == SPAWN_MINIBOSS ? 30 : 14;
+        GfxCircle(&G, x, y, r + 4, GC(0, 0, 0), 0.8);
         GfxCircle(&G, x, y, r, col, 1);
-    }
-    /* Start mit Blickrichtung */
-    if (L->startX > lx0 - 400 && L->startX < lx1 + 400 && L->startY > ly0 - 400 && L->startY < ly1 + 400) {
-        GfxLine(&G, L->startX, L->startY, L->startX + L->startDx * 320, L->startY + L->startDy * 320, 14, GC(60, 230, 90));
-        GfxCircle(&G, L->startX + L->startDx * 320, L->startY + L->startDy * 320, 30, GC(60, 230, 90), 1);
     }
 }
 
-/* Übersicht (Werkzeuge/Tests): 1 = Weg, je step Pixel ein Wert */
+/* Übersicht (Werkzeuge/Tests): 1 = frei, je step Pixel ein Wert */
 void MapgenOverview(int layoutIdx, int step, unsigned char *out, int w, int h) {
     if (layoutIdx < 0 || layoutIdx >= gNumReg || !gReg[layoutIdx].L) return;
     const MapLayout *L = gReg[layoutIdx].L;
-    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) out[(size_t)y * w + x] = PathField(L, x * step + step / 2, y * step + step / 2, NULL, NULL) < 0 ? 1 : 0;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) out[(size_t)y * w + x] = TileGet(L, (x * step + step / 2) / MG_TILE, (y * step + step / 2) / MG_TILE) != MT_SOLID;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1634,17 +1108,14 @@ MapChunk *MapgenGetChunk(int cx, int cy, int create) {
 int MapgenChunkSize(void) { return gS; }
 void MapgenSetSync(int on) { gSync = on; }
 
-int MapgenCollision(int wx, int wy) {
-    int cx = wx >> gShift, cy = wy >> gShift;
-    MapChunk *c = Lookup(cx, cy);
-    if (!c) c = NewChunk(cx, cy);
-    c->lastUse = gNow;
-    if (atomic_load(&c->state) < 1) {
-        if (!c->valid) return 1;
-        GenCollision(c, 1);      /* Kollision wird bei Bedarf sofort erzeugt (Worker haben sie meist schon vorbereitet) */
-    }
-    return c->coll[(size_t)(wy & (gS - 1)) * gS + (wx & (gS - 1))];
+/* Kachel an einer Weltposition; direkt aus dem Layout, unabhängig von den Kartenstücken */
+int MapgenTileAt(int wx, int wy) {
+    if (wx < 0 || wy < 0) return MT_SOLID;
+    int li = wx / MAP_GRID, vi = wy / MAP_GRID;
+    if (li >= gNumReg || !gReg[li].L || vi >= gReg[li].variants) return MT_SOLID;
+    return TileGet(gReg[li].L, (wx - li * MAP_GRID) / MG_TILE, (wy - vi * MAP_GRID) / MG_TILE);
 }
+int MapgenCollision(int wx, int wy) { return MapgenTileAt(wx, wy) == MT_SOLID; }
 
 void MapgenEnsureCollision(int wx, int wy) {
     MapChunk *c = MapgenGetChunk(wx >> gShift, wy >> gShift, 0);
@@ -1806,16 +1277,9 @@ void MapgenStop(void) {
     gCache = NULL;
 }
 
-/* Abstand zum Wegnetz an einer Weltposition (negativ = auf dem Weg), ohne Chunks. 1000 = weit weg/außerhalb. */
-double MapgenPathValue(double wx, double wy) {
-    int li = (int)floor(wx / MAP_GRID), vi = (int)floor(wy / MAP_GRID);
-    if (li < 0 || li >= gNumReg || !gReg[li].L || vi < 0 || vi >= gReg[li].variants) return 1000.0;
-    return PathField(gReg[li].L, wx - (double)li * MAP_GRID, wy - (double)vi * MAP_GRID, NULL, NULL);
-}
-
 /* freier Arbeitsspeicher in MB (0 = unbekannt) */
 double MapgenFreeRamMB(void) {
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
     extern size_t efi_mem_free(void);
     return (double)efi_mem_free() / 1048576.0;
 #elif defined(_WIN32)
@@ -1830,19 +1294,6 @@ double MapgenFreeRamMB(void) {
     fclose(f);
     return kb / 1024.0;
 #endif
-}
-
-int MapgenSegmentNodes(double wx, double wy, int *child, int *parent) {
-    int li = (int)floor(wx / MAP_GRID), vi = (int)floor(wy / MAP_GRID);
-    if (li < 0 || li >= gNumReg || !gReg[li].L || vi < 0 || vi >= gReg[li].variants) return 0;
-    const MapLayout *L = gReg[li].L;
-    int seg;
-    double v = PathField(L, wx - (double)li * MAP_GRID, wy - (double)vi * MAP_GRID, &seg, NULL);
-    if (seg < 0 || v > 20) return 0;
-    int sn = L->sNode[seg];
-    if (sn < 0) { *child = *parent = -1 - sn; }
-    else { *child = sn; *parent = L->parent[sn]; }
-    return 1;
 }
 
 void MapgenLayoutTree(const MapLayout *l, int *nNode, const double **x, const double **y, const int **parent, const int **kind, int *tourBranches) {

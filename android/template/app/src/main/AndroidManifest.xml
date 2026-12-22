@@ -15,7 +15,7 @@
         android:largeHeap="true" >
 
         <!-- Das Spiel -->
-        <activity android:name="de.ronnybarthmann.panoptycus.GameActivity"
+        <activity android:name="de.ronnybarthmann.superpanoptycus.GameActivity"
             android:label="@string/app_name"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"
@@ -32,10 +32,10 @@
         </activity>
 
         <!-- Savegame-Editor: eigener Prozess und eigener Task, wird per Shortcut gestartet -->
-        <activity android:name="de.ronnybarthmann.panoptycus.EditorActivity"
+        <activity android:name="de.ronnybarthmann.superpanoptycus.EditorActivity"
             android:label="@string/editor_name"
             android:process=":editor"
-            android:taskAffinity="de.ronnybarthmann.panoptycus.editor"
+            android:taskAffinity="de.ronnybarthmann.superpanoptycus.editor"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"
             android:screenOrientation="sensorLandscape"

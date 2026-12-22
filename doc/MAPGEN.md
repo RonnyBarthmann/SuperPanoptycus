@@ -7,12 +7,12 @@ Software-Rasterizer mit Kantenglättung), `maps.c` (Chunks zeichnen, Kollision a
 ## 1. Überblick
 
 * Karten werden **zur Laufzeit** erzeugt. Es gibt keine vorgerenderten Karten-Bilder.
-* Eine Karte = **Layout** (Wegenetz, Parameter im Block `[layout]` in `data/maps.dat`) × **Variante**
+* Eine Karte = **Layout** (Sidescroller-Karte aus Kacheln, Parameter im Block `[layout]` in `data/maps.dat`) × **Variante**
   (Gestaltung 1–10: Kapitel 1 friedlich … Kapitel 10 Endzeit; Tempel und Ruinen werden mit der Nummer dunkler).
 * Jeder Karte gehört ein fester Platz in einer riesigen virtuellen Welt: Layout *n*, Variante *v* liegt bei
   `(n · MAP_GRID, v · MAP_GRID)` mit `MAP_GRID = 102400` Pixeln (100 Pixel = 1 m).
 * Die Welt ist in **Chunks** (Kartenstücke, `map_chunk_size`, Standard 512 × 512 px, Zweierpotenz 128–4096) geteilt.
-* **Alles ist eine reine Funktion der Koordinaten.** Boden, Overlay und Kollision eines Pixels hängen nur von
+* **Alles ist eine reine Funktion der Koordinaten.** Grafik und Overlay eines Pixels hängen nur von
   (Layout, Seed, Variante, x, y) ab. Deshalb passen Chunks nahtlos zusammen, ohne dass Nachbarn bekannt sein
   müssen, und sie können in beliebiger Reihenfolge und in beliebigen Threads entstehen.
 
@@ -24,17 +24,19 @@ Jedes Layout steht in `data/maps.dat` (der Kopf der Datei beschreibt dieselben S
 [layout]
 name = Grenzpfad          # nur zur Orientierung
 style = field             # field | temple | ruins
-width = 12288             # Größe der Karte in Pixeln (4096 .. 101888)
-height = 8192
-seed = 1001               # Startwert des Zufalls: anderer Wert = anderes Wegenetz
-spacing = 2800            # Abstand der Wegknoten in Pixeln (>= 1000): kleiner = engeres, verwinkelteres Netz
-spine_nodes = 30          # Länge des Hauptwegs Start -> Boss in Knoten
-branches = 10             # Zahl der Seitengassen (Sackgassen/Schleifen, manche enden in einem Zwischenboss)
-branch_min = 2            # Länge der Seitengassen in Knoten (min/max)
+width = 24576             # Größe der Karte in Pixeln (Breite >= 4096, Höhe >= 2048, max. 101888)
+height = 4096
+seed = 1001               # Startwert des Zufalls: anderer Wert = andere Karte
+spacing = 768             # Breite eines Raums in Pixeln (>= 512)
+spine_nodes = 44          # Länge des Hauptwegs Start -> Boss in Räumen
+branches = 18             # Zahl der Abzweige
+branch_min = 2            # Länge der Abzweige in Räumen (min/max)
 branch_max = 5
-density = 3.0             # Monster je 1000 Pixel Weg (mal monster_density aus panoptycus.conf)
-tour_branches = 0         # 1 = Autopilot läuft auch alle Seitengassen ab, 0 = nur Hauptweg
-plazas = 2                # zusätzliche Plätze (große runde Flächen)
+monsters = 108            # normale Monster (mal monster_density aus superpanoptycus.conf)
+minibosses = 2            # Zwischenbosse
+secrets = 6               # Geheimräume (0 = automatisch)
+tour_branches = 1         # 1 = Autopilot läuft auch alle Abzweige ab, 0 = nur Hauptweg
+plazas = 8                # hohe Hallen mit Galerie
 ```
 
 * `style = field` : Geschichts-Karten. **Ein Kapitel besteht aus allen `field`-Layouts in der Reihenfolge der
@@ -50,38 +52,50 @@ plazas = 2                # zusätzliche Plätze (große runde Flächen)
 
 Der Seed gehört **zum Layout** (`seed` im Block), nicht zum Spielstand. Dasselbe Layout sieht deshalb bei jedem Spieler
 und bei jedem Start gleich aus. Mit dem Seed ändern Sie das Wegenetz; die Gestaltung (Boden, Häuser, Bäume …) kommt
-zusätzlich aus Variante und Position. (Der Umgebungswert `PANOPTYCUS_SEED` setzt nur `srand()` für Zufallsereignisse
+zusätzlich aus Variante und Position. (Der Umgebungswert `SUPERPANOPTYCUS_SEED` setzt nur `srand()` für Zufallsereignisse
 im Spiel – Kisten, Treffer – nicht die Karte.)
 
-## 3. Wegnetz
+## 3. Kachelraster und Räume
 
-1. Ein Gitter aus Knoten mit Abstand `spacing`, leicht verschoben (Jitter).
-2. **Hauptweg** (`spine_nodes`): Pfad durch das Gitter vom Start zum Boss.
-3. **Seitengassen** (`branches`, Länge `branch_min..branch_max`), manche mit Zwischenboss am Ende; **Plätze** (`plazas`).
-4. Ergebnis ist ein **Baum** (`parent`, `kind`: 0 Hauptweg, 1 Seitengasse), Strecken je Knoten–Elternknoten
-   (Plätze als Kreise) und ein Beschleunigungsgitter (Zellen à 512 px → Segmente).
-5. `PathField(x, y)` = vorzeichenbehafteter Abstand zum Wegnetz (negativ = auf dem Weg; Halbbreite `PATH_HALF = 250` px,
-   also Wege 500 px = 5 m breit). Das ist die Grundlage für Boden, Kollision und Monster-Platzierung
-   (`MapgenPathValue`, ohne Chunks) und für die Navigation des Autopiloten (`MapgenSegmentNodes`, `MapgenLayoutTree`).
-6. Monster-Spawns liegen entlang der Segmente (`density`); Rollen: normal / Zwischenboss / Boss.
+Die Karte ist ein Raster aus **Kacheln** (`MG_TILE` = 64 px). Arten (`mapgen.h`):
 
-Der Wegbaum wird beim Start **einmal** gebaut (`MapgenBuildLayout`, Hauptthread) und ist danach unveränderlich;
-Wegpunkte des Autopiloten sind genau die Knoten des Baums (siehe [AUTOPILOT.md](AUTOPILOT.md)).
+| Kachel | Bedeutung |
+|---|---|
+| `MT_SOLID` | Fels/Mauer |
+| `MT_AIR` | frei |
+| `MT_LADDER`, `MT_ROPE` | Leiter, Seil (klettern; das obere Ende trägt wie ein Boden) |
+| `MT_PLATFORM` | dünne Plattform: von unten durchspringbar, man kann sich hindurchfallen lassen |
+| `MT_SECRET` | sieht im Overlay wie Fels aus, ist aber begehbar (Geheimraum) |
+
+Darüber liegt ein Raster aus **Räumen** (Breite `spacing`, Höhe 6 Kacheln = 5 Luft + 1 Boden). Jede Raumzeile ist eine Etage.
+
+1. **Hauptweg** (`spine_nodes`): zufälliger Weg ohne Selbstberührung von der linken zur rechten Kante, mit Auf- und Abstiegen.
+   Waagerecht verbinden Durchgänge die Räume, senkrecht Leitern oder Seile.
+2. **Abzweige** (`branches`, Länge `branch_min..branch_max`); an manchen Enden stehen Zwischenbosse.
+3. **Freier Himmel:** Bei `field` und `ruins` ist die oberste Etage nach oben offen (Himmel, Hügel, Bäume).
+4. **Hallen** (`plazas`): doppelt hohe Räume mit Galerie und Leiter.
+5. **Geheimräume** (`secrets`): neben einem Raum, hinter einer Scheinwand, mit zwei Kistenplätzen.
+6. **Ausstattung:** Plattformen, Steinstufen, Tropfsteine.
+
+Die Räume bilden einen **Wegbaum** (`parent`, `kind`: 0 Hauptweg, 1 Abzweig), dem der Autopilot folgt. Außerdem liefert das
+Layout Monsterplätze (normal / Zwischenboss / Boss) und **Kistenplätze**. Es wird beim Start einmal gebaut
+(`MapgenBuildLayout`) und ist danach unveränderlich. `make test-nav` prüft für alle Layouts aus `maps.dat`, dass alles
+erreichbar ist und es von jeder Stelle einen Rückweg gibt.
+
+**Kollision** wird direkt aus dem Kachelraster gelesen (`MapgenTileAt`, `MapgenCollision`) und hängt nicht von den
+Grafik-Chunks ab.
 
 ## 4. Chunk-Rendering (`RenderCore`)
 
-Ein Chunk liefert wahlweise **Kollision** (1 Byte je Pixel, in 2-px-Blöcken berechnet) und/oder **Grafik** (Boden + Overlay, RGBA).
-Ebenen von unten nach oben:
+Ein Chunk liefert Boden und Overlay (RGBA), für den Export auch die Kollision.
 
-1. Boden-Textur (Thema je Stil/Variante),
-2. Kopfsteinpflaster auf dem Weg,
-3. Objektschichten: große Zellen 768 px, mittlere 256, kleine 96, Wegrand-Deko 190 px,
-4. **Overlay**: alles, was über Helden und Monstern liegt (Baumkronen, Dächer, Torbogen-Querbalken).
+1. **Boden-Ebene:** Fels bzw. Mauerwerk mit begehbarer Oberkante (Farben des Themas), Hintergrund (Himmel, Höhle oder Wand),
+   dann je Kachel Leitern, Seile, Plattformen und Dekoration (Bäume, Fackeln, Fenster, Kristalle, Fässer).
+2. **Overlay** (liegt über Helden und Monstern): Gras, Büsche, Säulen im Vordergrund, Ranken und die **Scheinwände** der
+   Geheimräume. Steht ein Held in einem Geheimraum, zeichnet `render.c` Inhalt und Held durchscheinend darüber.
 
-Objekte sitzen in Zellen; jede Zelle würfelt ihre Objekte aus einem Hash (Layout, Seed, Zelle). Ein Chunk zeichnet
-auch die Objekte der Nachbarzellen mit, die in ihn hineinragen. **Torbögen** bestehen aus Pfeilern rechts und links des Wegs
-(Abstand `PATH_HALF + 12`) und einem Querbalken im Overlay (Winkel = Wegnormale).
-Themen (`Theme`): Farben, Dichten (Häuser, Bäume, Teiche, Gärten, Deko, Bögen), Verfall (`decay`), Leuchten (`glow`).
+Jede Kachel würfelt ihre Dekoration aus einem Hash (Layout, Seed, Kachel); ein Chunk zeichnet auch die Nachbarkacheln mit,
+deren Dekoration hineinragt. Die Farbschemata (`Theme`) sind die des Originalspiels.
 
 ## 5. Chunk-Verwaltung (Threads)
 
@@ -121,13 +135,13 @@ Hauptthread ── MapgenGetChunk(cx,cy,create) ──► Hash-Tabelle (4096 Buc
 
 Wichtige Schnittstellen (`mapgen.h`): `MapgenBuildLayout/FreeLayout/LayoutInfo/LayoutTree`, `MapgenRegister`,
 `MapgenStart/Stop/Frame`, `MapgenGetChunk`, `MapgenCollision`, `MapgenEnsureCollision`, `MapgenRenderChunk`
-(synchron, für Werkzeuge und Tests), `MapgenPathValue`, `MapgenSegmentNodes`, `MapgenOverview`.
+(synchron, für Werkzeuge und Tests), `MapgenTileAt`, `MapgenLayoutGrid`, `MapgenNodeAt`, `MapgenOverview`.
 
 ## 6. Werkzeuge
 
 ### `--mapview` (Alias `--livemap`)
 
-`./panoptycus --mapview` öffnet eine **Live-Vorschau** für das Layout-Design (`livemap.c`, nur Desktop):
+`./superpanoptycus --mapview` öffnet eine **Live-Vorschau** für das Layout-Design (`livemap.c`, nur Desktop):
 
 * links die **komplette Karte** (immer eingepasst), rechts alle `[layout]`-Parameter als Zahlenfelder,
 * Auswahl der **Variation** (1–10) und der **Ansicht**: Map, Overlay, Collision Map, Map mit Overlay, Markers, Map mit Marker,
@@ -145,7 +159,7 @@ Rendert alle Layouts in allen Variationen (Map mit Overlay) ohne Fenster als `Nr
 * `make test-mapgen` – Chunk-Verwaltung (Threads, Speichergrenze, Nahtlosigkeit).
 * `make mapgen-preview`, danach `tests/bin/mapgen_preview STIL VARIANTE SEED PRÄFIX` (STIL 0 Feld, 1 Tempel, 2 Ruinen) –
   schreibt PPM-Bilder.
-* `PANOPTYCUS_GFXDUMP=<Ordner>` speichert alle erzeugten Grafiken (Helden, Monster, Symbole) als `.ppm`.
+* `SUPERPANOPTYCUS_GFXDUMP=<Ordner>` speichert alle erzeugten Grafiken (Helden, Monster, Symbole) als `.ppm`.
 
 ## 7. Ideen / offene Punkte
 

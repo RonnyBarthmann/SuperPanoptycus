@@ -1,4 +1,4 @@
-# Panoptycus - craft.dat
+# SuperPanoptycus - craft.dat
 # Rezepte für den Reiter "Herstellen". Jedes [recipe] hat genau ein Ergebnis und braucht einen Stapel eines Items plus Gold.
 #  group   weapon      Hauptwaffe (alle Heldenklassen gleich)    tier + level (Mindest-Level des Slots, siehe tiers.dat slot_levels)
 #          offhand     Nebenwaffe (alle Klassen gleich)          tier

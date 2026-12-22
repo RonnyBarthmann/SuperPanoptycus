@@ -263,7 +263,7 @@ static void EdSave(void) {
     EdBackup();
     EdSanitize();
     SaveGame();
-    Toast("Gespeichert (Sicherung: panoptycus.dat.bak)");
+    Toast("Gespeichert (Sicherung: superpanoptycus.dat.bak)");
 }
 
 /* ---- gemeinsame Kopfleiste ---- */
@@ -569,7 +569,7 @@ static void EditorMain(int Canvas) {
     for (int i = 0; i < MAX_HEROES; i++) { heroes[i].inst = -1; }
     if (msg[0]) Toast("%s", msg);
     /* Test-Hooks */
-    if (getenv("PANOPTYCUS_EDDEMO")) {
+    if (getenv("SUPERPANOPTYCUS_EDDEMO")) {
         int n = 0;
         for (int t = 0; t < TIER_COUNT; t++) {
             player.inv[n++] = ItemMake(CAT_HELM, t, 0, 0);
@@ -580,8 +580,8 @@ static void EditorMain(int Canvas) {
         heroes[0].equip[EQ_HELM] = ItemMake(CAT_HELM, TIER_RARE, 0, 1);
         edItem = ItemMake(CAT_HELM, TIER_UNIQUE, 0, 2); edItem.value = 7;
     }
-    if (getenv("PANOPTYCUS_EDTEST")) {              /* Roundtrip-Test ohne Fenster-Interaktion */
-        if (!strcmp(getenv("PANOPTYCUS_EDTEST"), "write")) {
+    if (getenv("SUPERPANOPTYCUS_EDTEST")) {              /* Roundtrip-Test ohne Fenster-Interaktion */
+        if (!strcmp(getenv("SUPERPANOPTYCUS_EDTEST"), "write")) {
             player.gold = 123456789.5; player.level = 42; player.inv[167] = ItemMakeMaterial(MAT_MITHRIL, 999);
             player.cleared[7] = 1; heroes[0].level = 33; heroes[0].xp = 1e9; snprintf(heroes[0].name, sizeof heroes[0].name, "Testheld");
             heroes[0].equip[EQ_CHEST] = ItemMake(CAT_CHEST, TIER_BOSS, 0, 0);
@@ -594,8 +594,8 @@ static void EditorMain(int Canvas) {
         }
         return;
     }
-    if (getenv("PANOPTYCUS_EDVIEW")) edView = atoi(getenv("PANOPTYCUS_EDVIEW"));
-    if (getenv("PANOPTYCUS_EDSEL")) sscanf(getenv("PANOPTYCUS_EDSEL"), "%d,%d,%d", &edSelKind, &edSelHero, &edSelIdx);   /* Test-Hook: markierter Slot */
+    if (getenv("SUPERPANOPTYCUS_EDVIEW")) edView = atoi(getenv("SUPERPANOPTYCUS_EDVIEW"));
+    if (getenv("SUPERPANOPTYCUS_EDSEL")) sscanf(getenv("SUPERPANOPTYCUS_EDSEL"), "%d,%d,%d", &edSelKind, &edSelHero, &edSelIdx);   /* Test-Hook: markierter Slot */
 
     while (!ShouldQuit() && !edQuit) {
         int ww = WindowWidth(), wh = WindowHeight();
@@ -642,8 +642,8 @@ static void EditorMain(int Canvas) {
         DrawOutput(0);
         DrawImage(VoidBG, 0, 0, ww, wh);
         DrawImage(Canvas, rx, ry, zw, zh);
-        if (getenv("PANOPTYCUS_SHOT") && engineStep == atoi(getenv("PANOPTYCUS_SHOT"))) {
-            SaveScreenshot(getenv("PANOPTYCUS_SHOT_FILE") ? getenv("PANOPTYCUS_SHOT_FILE") : "shot.bmp");
+        if (getenv("SUPERPANOPTYCUS_SHOT") && engineStep == atoi(getenv("SUPERPANOPTYCUS_SHOT"))) {
+            SaveScreenshot(getenv("SUPERPANOPTYCUS_SHOT_FILE") ? getenv("SUPERPANOPTYCUS_SHOT_FILE") : "shot.bmp");
         }
         FlipBuffers();
         engineStep++;

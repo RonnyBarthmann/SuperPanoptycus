@@ -1,14 +1,14 @@
 # Quellcode-Überblick
 
-Panoptycus ist in **C11** geschrieben, ohne C++ und ohne Engine. Gezeichnet wird ausschließlich über einen dünnen Wrapper
+SuperPanoptycus ist in **C11** geschrieben, ohne C++ und ohne Engine. Gezeichnet wird ausschließlich über einen dünnen Wrapper
 (`sdl_wrapper.h`), alles Weitere (Grafiken, Karten, Spielregeln) steht im eigenen Code.
 
 ## 1. Einstiegspunkt und Programmablauf
 
 ```
 main()                         main.c          Parameter lesen, Pfade, Konfiguration laden, Fenster öffnen
- ├─ PathsInit(local)           config.c        Orte von panoptycus.conf / panoptycus.dat
- ├─ GameLoadConfigs()          game.c          panoptycus.conf + data/*.dat laden (Fehler -> Abbruch)
+ ├─ PathsInit(local)           config.c        Orte von superpanoptycus.conf / superpanoptycus.dat
+ ├─ GameLoadConfigs()          game.c          superpanoptycus.conf + data/*.dat laden (Fehler -> Abbruch)
  ├─ SDL_Wrapper_Init()         sdl_wrapper.c   Fenster (Hardware- oder Software-Renderer)
  └─ GameMain()                 game.c          Hauptschleife (oder EditorMain / GameLivemap / GameDumpMaps)
       ├─ InitMaps(), Grafiken erzeugen (gfx.c, fx.c, ui.c), Spielstand laden, OfflineGrantPoints()
@@ -36,6 +36,7 @@ werden: `main.c`, `sdl_wrapper.c`, `sdl_wrapper_sw.c`, `config.c`, `items.c`, `r
 | `main.c` | `main()`, Kommandozeile, Start |
 | `game.c` / `game.h` | Hauptschleife, Speichern/Laden (`SaveGame`, Spielstandformat), Offline-Fortschritt, Tastenbehandlung (`HandleKey`), Test-Haken (Umgebungsvariablen), bindet die Abschnitte ein |
 | `sim.c` | **Simulation**: Helden, Inventar, Karten-Instanzen, Monster-KI, Kampf, Skills, Projektile, Kisten, Autopilot, Shop, Herstellen (`CraftRecipeDo`), Zerlegen (`DisassembleItem`), Verstärkung (`UpgradeItemPtr`), Schriftrollen, Diamanten-Shop (`ShopBuyOffer`, Limits) ([AUTOPILOT.md](AUTOPILOT.md)) |
+| `nav.c` | Wegfindung und Bewegung auf dem Kachelraster (laufen, klettern, springen, fallen) |
 | `data.c` | Spieldaten: **Skill-Tabelle** `SkillDefs`, Monstertypen, Kartenvorlagen (`maps.dat` lesen), Kapitel, Tempel, Ruinen |
 | `render.c` | Darstellung: Texturen, Monster-Sprites, Heldenansicht, HUD, Projektile, Effekte |
 | `screens.c` | Bildschirme: Vollbild-Held, 2×2-Raster, Menü-Reiter (Helden, Inventar, Herstellen, Shop, Karten, Einstellungen) |
@@ -47,7 +48,7 @@ werden: `main.c`, `sdl_wrapper.c`, `sdl_wrapper_sw.c`, `config.c`, `items.c`, `r
 | `editor.c` | Savegame-Editor ([EDITOR.md](EDITOR.md)) |
 | `livemap.c` | `--livemap`/`--mapview` und `--dumpmaps` ([MAPGEN.md](MAPGEN.md)) |
 | `items.c` / `items.h` | Item-System: Stufen, Klassen, Kategorien, Namen (Waffen, Rüstungen), Stärke, Rezepte aus `craft.dat`, Zerlegen, Klassen-/Stufen-Konfiguration laden |
-| `config.c` / `config.h` | Konfigurationsparser (`ConfLoad`, `ConfNum` …), `panoptycus.conf` (X-Makro-Liste `CFG_LIST`), Pfade (`PathsInit`, `PathSave`) |
+| `config.c` / `config.h` | Konfigurationsparser (`ConfLoad`, `ConfNum` …), `superpanoptycus.conf` (X-Makro-Liste `CFG_LIST`), Pfade (`PathsInit`, `PathSave`) |
 | `core.h` | Konstanten und Strukturen (`Hero`, `Monster`, `Projectile`, `SkillDef`, `StageDef`, `Template`, `Instance`, `Player`) |
 | `mapgen.c` / `mapgen.h` | Kartengenerator und Chunk-Verwaltung ([MAPGEN.md](MAPGEN.md)) |
 | `raster.c` / `raster.h` | kleiner Software-Rasterizer mit Kantenglättung (für Grafiken und Karten) |
@@ -68,7 +69,7 @@ werden: `main.c`, `sdl_wrapper.c`, `sdl_wrapper_sw.c`, `config.c`, `items.c`, `r
 
 ## 4. Wo stehen die fest eingebauten („hard-coded“) Werte?
 
-Alles, was Spielbalance ist, steht in `data/*.dat` und `panoptycus.conf`. Im Quelltext stehen nur Strukturgrößen und Konstanten:
+Alles, was Spielbalance ist, steht in `data/*.dat` und `superpanoptycus.conf`. Im Quelltext stehen nur Strukturgrößen und Konstanten:
 
 | Wert | Ort |
 |---|---|
@@ -78,7 +79,7 @@ Alles, was Spielbalance ist, steht in `data/*.dat` und `panoptycus.conf`. Im Que
 | `HERO_RADIUS 26`, `MAT_STACK_MAX 9999`, `MAX_FX` und alle KI-Zahlen (Aufmerksamkeit, Abklingzeiten der Monster, Ausweichwinkel, Stuck-Zeiten) | `sim.c` |
 | **Skills** (Name, Freischalt-Level, Art, Mana, Abklingzeit, Radius …) | `data.c`, Tabelle `SkillDefs` |
 | Namen der Waffen, Rüstungssätze, Klassenbeschreibungen, Material-/Trank-Namen, Material-Namen | `items.c` |
-| Wegbreite (`PATH_HALF 250`), Zellgrößen (`BIGCELL 768`, `MEDCELL 256`, `SMALLCELL 96`, `DECORCELL 190`), Hash-Größe, Themen/Farben der Karten | `mapgen.c` |
+| Raumhöhe (`CH`), Kachelgröße (`MG_TILE`), Kartenaufbau, Themen/Farben der Karten | `mapgen.c`, `mapgen.h` |
 | `MAP_GRID 102400`, `MAPGEN_MAX_LAYOUTS 32`, `MAPGEN_MAX_WAY`, `MAPGEN_MAX_SPAWN`, `MAPGEN_VARIANTS 10` | `mapgen.h` |
 | `HERO_UNLOCK_MAX 15`, Konfigurationsschlüssel (`CFG_LIST`) | `config.h` |
 | Fenstertitel, Start-Fenstergröße (Rückfall) | `main.c` |
@@ -88,9 +89,9 @@ Alles, was Spielbalance ist, steht in `data/*.dat` und `panoptycus.conf`. Im Que
 
 ## 5. Wie finde ich mich zurecht?
 
-* **Etwas im Spiel ändern?** Zuerst in `data/*.dat` und `panoptycus.conf` nachsehen ([CONFIG.md](CONFIG.md)); die Schlüsselnamen
+* **Etwas im Spiel ändern?** Zuerst in `data/*.dat` und `superpanoptycus.conf` nachsehen ([CONFIG.md](CONFIG.md)); die Schlüsselnamen
   sagen, was sie tun (`monster_hp_factor`, `chest_item_percent` …). Mit `grep -n "cfg.schlüssel" *.c` finden Sie die Stelle im Code.
-* **Neue Konfigurationseinstellung:** Zeile in `CFG_LIST` (`config.h`) + Eintrag in `data/panoptycus.default.conf`.
+* **Neue Konfigurationseinstellung:** Zeile in `CFG_LIST` (`config.h`) + Eintrag in `data/superpanoptycus.default.conf`.
 * **Neuer Skill:** Zeile in `SkillDefs` (`data.c`); Einsatzregel für den Autopiloten in `HeroAISkills` (`sim.c`); Effekt in `HeroUseSkill`.
 * **Neue Taste/Bedienung:** `HandleKey` in `game.c`, Reiter-Tasten in `screens.c`.
 * **Neue Ansicht/Schaltfläche:** `screens.c` (Bausteine `UiButton`, `UiPanel`, `UiNumField` … aus `ui.c`).
@@ -100,8 +101,8 @@ Alles, was Spielbalance ist, steht in `data/*.dat` und `panoptycus.conf`. Im Que
 * **Spielstandformat:** (aktuell `PAN7`; ältere Spielstände werden nicht mehr gelesen)  `Player` und `Hero` in `core.h` werden 1:1 gespeichert; bei Änderungen `SAVE_MAGIC` und die Lade-Umrechnung
   in `game.c` anpassen; `tools/savegame-parser.c` passt sich per `offsetof` selbst an.
 * **Stil:** Kommentare und Meldungen sind Deutsch; Funktionsnamen `PascalCase`, Dateivariablen `camelCase`/`gName`; keine Header für
-  die Unity-Abschnitte. Plattformspezifisches nur hinter `#ifdef __ANDROID__` bzw. `#ifdef PANOPTYCUS_UEFI`.
-* **Wo hakt es?** `PANOPTYCUS_FPS=1` (Leistung), `PANOPTYCUS_SIM=n` (Simulation ohne Fenster), `PANOPTYCUS_SELFTEST=1` (prüft Shop, Verstärkung, Schriftrollen; Ausgabe `SELFTEST OK`), `PANOPTYCUS_SHOT=n` (Screenshot),
+  die Unity-Abschnitte. Plattformspezifisches nur hinter `#ifdef __ANDROID__` bzw. `#ifdef SUPERPANOPTYCUS_UEFI`.
+* **Wo hakt es?** `SUPERPANOPTYCUS_FPS=1` (Leistung), `SUPERPANOPTYCUS_SIM=n` (Simulation ohne Fenster), `SUPERPANOPTYCUS_SELFTEST=1` (prüft Shop, Verstärkung, Schriftrollen; Ausgabe `SELFTEST OK`), `SUPERPANOPTYCUS_SHOT=n` (Screenshot),
   `--debug` ([CONFIG.md](CONFIG.md)).
 
 ## 6. Threads

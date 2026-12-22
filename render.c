@@ -1,7 +1,7 @@
 /* Darstellung: Texturen, Monster-Sprites, Heldenansicht, HUD.
  * (wird von game.c eingebunden) */
 
-static int Tex_head[CLASS_COUNT], Tex_handL, Tex_handR, Tex_wingL, Tex_wingR;
+static int Tex_body[CLASS_COUNT][2], Tex_back[CLASS_COUNT], Tex_leg, Tex_chest[TIER_COUNT], Tex_handL, Tex_handR, Tex_wingL, Tex_wingR;
 static int Tex_arrow, Tex_arcArrow, Tex_target;
 static int Tex_autopilotOn, Tex_autopilotOff, Tex_tiled, Tex_fullscreen;
 static int Tex_won, Tex_lost;
@@ -86,8 +86,10 @@ static int FlatTexture(unsigned int rgb, int alpha) {
 /* Alle Grafiken entstehen zur Laufzeit (gfx.c) */
 static int LoadTextures(void) {
     for (int c = 0; c < CLASS_COUNT; c++) {
-        Gfx g = GfxNew(256, 256); HeadClass(&g, c); Tex_head[c] = GfxToImage(&g);
+        Tex_body[c][0] = GenHeroSide(c, 0, 0); Tex_body[c][1] = GenHeroSide(c, 0, 1); Tex_back[c] = GenHeroSide(c, 1, 0);
     }
+    Tex_leg = GenLeg();
+    for (int t = 0; t < TIER_COUNT; t++) { unsigned int tc = t == TIER_NORMAL ? 0xC8B070 : TierColor(t); Tex_chest[t] = GenChest(GC((tc >> 16) & 255, (tc >> 8) & 255, tc & 255)); }
     Tex_handL = GenHand(0); Tex_handR = GenHand(1);
     Tex_wingL = GenWing(0); Tex_wingR = GenWing(1);
     Tex_arrow = GenArrow(); Tex_arcArrow = GenArcArrow(); Tex_target = GenTarget();
@@ -141,6 +143,7 @@ static void DrawMonster(int in, int mi, double cx, double cy) {
     double sx = gVX + m->x - cx, sy = gVY + m->y - cy;
     if (sx < -200 || sx > gVW + 200 || sy < -200 || sy > gVH + 200) return;
     double r = m->radius;
+    if (m->type != MONSTER_BAT) sy += r * 0.14;                    /* steht auf dem Boden */
     if (m->tier >= TIER_MAGIC) {              /* Schimmer in der Tier-Farbe (Boss rot, legendär rosa) */
         double pulse = 0.88 + 0.12 * sin(engineStep * 0.12 + mi);
         static const double gr[TIER_COUNT]  = { 0, 2.4, 2.6, 2.9, 3.3, 3.5 };
@@ -151,7 +154,7 @@ static void DrawMonster(int in, int mi, double cx, double cy) {
     int tex = Tex_monster[m->type];
     if (tex) {
         if (m->hitFlash > 0) DrawSpriteTint(tex, sx, sy, 0, r / 64.0, 0xFF8080, 255);
-        else DrawSprite(tex, sx, sy, 0, r / 64.0);
+        else DrawSprite(tex, sx, sy, m->type == MONSTER_BAT ? sin(engineStep * 0.35 + mi) * 14 : sin(engineStep * 0.08 + mi) * 4, r / 64.0);
     }
     /* Lebensbalken */
     double frac = m->hp / m->hpMax;
@@ -160,6 +163,18 @@ static void DrawMonster(int in, int mi, double cx, double cy) {
     } else {
         double w = r * 2 + 14 > 60 ? r * 2 + 14 : 60;
         UiBar(sx - w / 2, sy - r - 18, w, 8, frac, 0xC03030);
+    }
+}
+
+static void DrawChests(int in, double cx, double cy) {
+    const Instance *I = &instances[in];
+    for (int i = 0; i < I->nChest; i++) {
+        const MapChest *c = &I->chest[i];
+        if (c->taken) continue;
+        double sx = gVX + c->x - cx, sy = gVY + c->y - cy;
+        if (sx < -80 || sx > gVW + 80 || sy < -80 || sy > gVH + 80) continue;
+        if (c->tier >= TIER_MAGIC) DrawGlow(sx, sy - 18, 56 + c->tier * 8 + 6 * sin(engineStep * 0.1 + i), TierColor(c->tier), 190);
+        DrawSprite(Tex_chest[c->tier], sx, sy - 29, 0, 0.6);       /* Texturboden (y = 112) liegt auf dem Boden */
     }
 }
 
@@ -294,43 +309,63 @@ static void DrawFloatTexts(int in, double cx, double cy) {
 
 static const char *HeroWingsTier(const Hero *H) { return ICAT(&H->equip[EQ_WINGS]) == CAT_WINGS ? TierName(ITIER(&H->equip[EQ_WINGS])) : NULL; }
 
-/* Figur des Helden mit der Mitte bei (x0, y0) in logischen Koordinaten */
-static void DrawHeroFigureAt(int h, double x0, double y0) {
+/* klettert der Held gerade an Leiter oder Seil? */
+static int HeroClimbing(const Hero *H, int h) {
+    if (H->stage < 0 || H->inst < 0) return 0;
+    if (gMov[h].type == MV_CLIMB) return 1;
+    int x = (int)H->x, y = (int)(H->y + HERO_HH - 1);
+    int t = MapgenTileAt(x, y), below = MapgenTileAt(x, y + MG_TILE);
+    return (t == MT_LADDER || t == MT_ROPE) && below != MT_SOLID && below != MT_PLATFORM;
+}
+
+/* Figur des Helden (Seitenansicht) mit der Körpermitte bei (x0, y0) in logischen Koordinaten; fade < 1: durchscheinend */
+static void DrawHeroFigureFade(int h, double x0, double y0, double fade) {
     Hero *H = &heroes[h];
     int dead = H->hp <= 0;
-    int alpha = dead ? 110 : 255;
-    double ang = H->angle;
+    int alpha = (int)((dead ? 110 : 255) * fade);
+    int cls = H->class % CLASS_COUNT;
+    int climb = HeroClimbing(H, h), air = MoverAirborne(&gMov[h]);
+    int left = sin(H->angle * 3.14159265358979 / 180.0) < -0.001;
+    double f = left ? -1 : 1;                                        /* Blickrichtung */
+    double phase = H->walkCycle / 6.0;
+    double step = H->walking && !air ? sin(phase) : 0;
+    double bob = H->walking && !air && !climb ? -fabs(cos(phase)) * 3 : 0;
     /* Ring in Klassenfarbe */
-    DrawGlow(x0, y0, 70, CLASS_COLORS[H->class % CLASS_COUNT], dead ? 60 : 140);
+    DrawGlow(x0, y0, 70, CLASS_COLORS[cls], (int)((dead ? 60 : 140) * fade));
     /* Flügel nur mit ausgerüsteten Flügeln, getönt in der Tier-Farbe */
     if (HeroWingsTier(H)) {
         unsigned int wc = TierColor(ITIER(&H->equip[EQ_WINGS]));
-        for (int side = 0; side < 2; side++) {
-            double x = side ? 20 : -20, y = 40;
-            double sw = H->walking ? sin(H->walkCycle / 10) * 10 : 0;
-            double a = ang + (side ? sw : -sw);
-            rotate_point(&x, &y, ang);
-            DrawSpriteTint(side ? Tex_wingR : Tex_wingL, x0 + x, y0 + y, a, 0.5, wc, alpha);
+        double flap = (air ? sin(engineStep * 0.4) * 24 : sin(engineStep * 0.05) * 6);
+        if (climb) {
+            DrawSpriteTint(Tex_wingL, x0 - 24, y0 - 4, -flap, 0.34, wc, alpha);
+            DrawSpriteTint(Tex_wingR, x0 + 24, y0 - 4, flap, 0.34, wc, alpha);
+        } else DrawSpriteTint(left ? Tex_wingR : Tex_wingL, x0 - f * 22, y0 - 4 + bob, -f * flap, 0.38, wc, alpha);
+    }
+    /* Beine */
+    double la = step * 32, lb = -step * 32;
+    if (air) { la = 40 * f; lb = -20 * f; }
+    if (climb) { la = 0; lb = 0; }
+    DrawSpriteTint(Tex_leg, x0 - 7, y0 + 14 + (climb ? step * 5 : 0), la, 0.5, 0xB0B0B0, alpha);
+    DrawSpriteTint(Tex_leg, x0 + 7, y0 + 14 - (climb ? step * 5 : 0), lb, 0.5, 0xFFFFFF, alpha);
+    if (climb) {                                                     /* Rückenansicht, Hände an der Leiter */
+        DrawSpriteTint(Tex_back[cls], x0, y0, 0, 0.5, 0xFFFFFF, alpha);
+        DrawSpriteTint(Tex_handL, x0 - 24, y0 - 20 + step * 12, 0, 0.4, 0xFFFFFF, alpha);
+        DrawSpriteTint(Tex_handR, x0 + 24, y0 - 20 - step * 12, 0, 0.4, 0xFFFFFF, alpha);
+    } else {
+        /* hintere Hand mit Nebenhand-Gegenstand */
+        double bx = x0 - f * (12 + step * 9), by = y0 + 12 + bob;
+        if (ICAT(&H->equip[EQ_OFFHAND]) == CAT_OFFHAND)
+            DrawImageRotatedTint(UiIcon[OFFHAND_ICON[cls]], (int)(bx * scale), (int)((by - 6) * scale), 0, 1.1 * scale, RGBA(255, 255, 255, alpha));
+        DrawSpriteTint(Tex_body[cls][left], x0, y0 + bob, 0, 0.5, 0xFFFFFF, alpha);
+        /* vordere Hand mit Waffe */
+        double swing = 0, thrust = 0;
+        if (H->attacking && H->attackTotal > 0) {                    /* Schlag-/Stoß-Animation */
+            double t = (double)H->attackCycle / H->attackTotal;
+            swing = sin(t * M_PIMALDAUMEN) * 60; thrust = sin(t * M_PIMALDAUMEN) * 20;
         }
-    }
-    DrawSpriteTint(Tex_head[H->class % CLASS_COUNT], x0, y0, ang, 0.5, 0xFFFFFF, alpha);
-    /* Hände + Waffe */
-    double sw = H->walking ? sin(H->walkCycle / 10) * 8 : 0;
-    double aSw = H->walking ? -sin(H->walkCycle / 10) * 10 : 0;
-    double lx = -40 + sw, ly = -sw * (H->walking ? 1 : 0);
-    double rx = 40 + sw, ry = sw * (H->walking ? 1 : 0);
-    if (H->attacking && H->attackTotal > 0) {                    /* Schlag-/Stoß-Animation */
-        double t = (double)H->attackCycle / H->attackTotal;
-        ry -= sin(t * M_PIMALDAUMEN) * 26;
-    }
-    rotate_point(&lx, &ly, ang); rotate_point(&rx, &ry, ang);
-    DrawSpriteTint(Tex_handL, x0 + lx, y0 + ly, ang + aSw, 0.5, 0xFFFFFF, alpha);
-    int wic = WEAPON_ICON[H->class % CLASS_COUNT];
-    DrawImageRotated(UiIcon[wic], (int)((x0 + rx) * scale), (int)((y0 + ry) * scale), ang + aSw + (H->attacking ? sin((double)H->attackCycle / (H->attackTotal ? H->attackTotal : 1) * M_PIMALDAUMEN) * 50 : 0), 2.2 * scale);
-    DrawSpriteTint(Tex_handR, x0 + rx, y0 + ry, ang + aSw, 0.5, 0xFFFFFF, alpha);
-    if (ICAT(&H->equip[EQ_OFFHAND]) == CAT_OFFHAND) {
-        double ox = -48, oy = -8; rotate_point(&ox, &oy, ang);
-        DrawImageRotated(UiIcon[OFFHAND_ICON[H->class % CLASS_COUNT]], (int)((x0 + ox + lx * 0.2) * scale), (int)((y0 + oy + ly * 0.2) * scale), ang, 1.1 * scale);
+        double hx = x0 + f * (18 + step * 9 + thrust), hy = y0 + 14 + bob - thrust * 0.3;
+        DrawImageRotatedTint(UiIcon[WEAPON_ICON[cls]], (int)((hx + f * 9) * scale), (int)((hy - 9) * scale), f * (35 + swing), 1.15 * scale, RGBA(255, 255, 255, alpha));
+        DrawSpriteTint(left ? Tex_handL : Tex_handR, hx, hy, f * 90, 0.36, 0xFFFFFF, alpha);
     }
     /* Buff-Anzeige: Auren, überlagern sich per Screen-Blending */
     {
@@ -338,12 +373,13 @@ static void DrawHeroFigureAt(int h, double x0, double y0) {
         static const double rad[4] = { 94, 70, 78, 86 };
         for (int b = 0; b < 4; b++) {
             if (H->buffF[b] <= 0) continue;
-            double pulse = 0.65 + 0.3 * sin(engineStep * 0.12 + b * 1.7);
+            double pulse = (0.65 + 0.3 * sin(engineStep * 0.12 + b * 1.7)) * fade;
             DrawScreenFx(Fx_aura, x0, y0, rad[b] * 2, rad[b] * 2, engineStep * (b + 1) * 0.7, col[b], pulse);
-            DrawScreenFx(Fx_glow, x0, y0, rad[b] * 1.6, rad[b] * 1.6, 0, col[b], 0.22);
+            DrawScreenFx(Fx_glow, x0, y0, rad[b] * 1.6, rad[b] * 1.6, 0, col[b], 0.22 * fade);
         }
     }
 }
+static void DrawHeroFigureAt(int h, double x0, double y0) { DrawHeroFigureFade(h, x0, y0, 1.0); }
 
 static void DrawHeroFigure(int h) { DrawHeroFigureAt(h, gVX, gVY); }
 
@@ -507,17 +543,17 @@ static void DrawHeroView(int canvas, int h, double u) {
     }
     int in = H->inst;
     DrawMap(H->x, H->y);
+    DrawChests(in, H->x, H->y);
     if (cfg.mapgen_lookahead > 0) { double fx, fy; HeroFuturePos(h, cfg.mapgen_lookahead, &fx, &fy); MapgenInterestAdd(fx, fy); }   /* Vorausschau: Karte dort zuerst erzeugen */
     if (H->walking && (!H->autopilotEnabled || H->manualTimer > 0))
         DrawSprite(Tex_target, 960 + H->xTarget - H->x, 540 + H->yTarget - H->y, 0, 1.0);
     DrawHeroFigure(h);
-    if (instances[in].nHeroes > 1) {              /* Partner zeichnen (nur Figur als Ring + Name) */
+    if (instances[in].nHeroes > 1) {              /* Partner zeichnen */
         int p = H->partner;
         if (p >= 0) {
             double px = 960 + heroes[p].x - H->x, py = 540 + heroes[p].y - H->y;
-            DrawGlow(px, py, 60, CLASS_COLORS[heroes[p].class % CLASS_COUNT], 150);
-            DrawSprite(Tex_head[heroes[p].class % CLASS_COUNT], px, py, heroes[p].angle, 0.5);
-            UiTextC(px, py - 70, 22, 0xFFFFFF, heroes[p].name);
+            DrawHeroFigureAt(p, px, py);
+            UiTextC(px, py - 90, 22, 0xFFFFFF, heroes[p].name);
             UiBar(px - 40, py + 48, 80, 8, heroes[p].hp / heroes[p].hpMax, 0xD04040);
         }
     }
@@ -525,6 +561,14 @@ static void DrawHeroView(int canvas, int h, double u) {
     DrawProjectiles(in, H->x, H->y);
     DrawEffects(in, H->x, H->y);
     DrawOverlay(H->x, H->y);
+    if (MapgenTileAt((int)H->x, (int)H->y) == MT_SECRET) {   /* im Geheimraum: Inhalt und Held durchscheinen lassen */
+        DrawChests(in, H->x, H->y);
+        for (int i = 0; i < instances[in].nMon; i++) {
+            const Monster *m = &instances[in].mon[i];
+            if (MapgenTileAt((int)m->x, (int)m->y) == MT_SECRET) DrawMonster(in, i, H->x, H->y);
+        }
+        DrawHeroFigureFade(h, gVX, gVY, 0.75);
+    }
     if (u > 0) DrawFloatTexts(in, H->x, H->y);
     /* kleine Balken über dem Helden */
     UiBar(900, 446, 120, 10, H->hp / H->hpMax, 0xD04040);

@@ -132,7 +132,7 @@ static void LmRebuild(void) {
     cvNDone = 0; cvDirty = 1;
     MapgenSettings s; s.chunkSize = LM_S;
     int w = SDL_GetCPUCount() - 1; if (w < 1) w = 1; if (w > 16) w = 16;
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
     /* Threads gibt es nur ueber MP-Services; reichen die freien Hilfsprozessoren nicht, erzeugt der Hauptthread die Kacheln */
     { extern int efi_ap_free(void); int aps = efi_ap_free(); if (aps < 2) w = 0; else if (w > aps - 1) w = aps - 1; }
 #endif
@@ -153,8 +153,8 @@ static void LmStamp(char *out, size_t n, const char *ext) {
 static void LmDump(void) {
     char text[1024];
     snprintf(text, sizeof text,
-        "[layout]\nname = %s\nstyle = %s\nwidth = %d\nheight = %d\nseed = %u\nspacing = %d\nspine_nodes = %d\nbranches = %d\nbranch_min = %d\nbranch_max = %d\ndensity = %.10g\ntour_branches = %d\nplazas = %d\n",
-        lm.name, LmStyleName(lm.style), lm.width, lm.height, lm.seed, lm.spacing, lm.spineNodes, lm.branches, lm.branchMin, lm.branchMax, lm.density, lm.tourBranches, lm.plazas);
+        "[layout]\nname = %s\nstyle = %s\nwidth = %d\nheight = %d\nseed = %u\nspacing = %d\nspine_nodes = %d\nbranches = %d\nbranch_min = %d\nbranch_max = %d\nmonsters = %d\nminibosses = %d\nsecrets = %d\ntour_branches = %d\nplazas = %d\n",
+        lm.name, LmStyleName(lm.style), lm.width, lm.height, lm.seed, lm.spacing, lm.spineNodes, lm.branches, lm.branchMin, lm.branchMax, lm.monsters, lm.minibosses, lm.secrets, lm.tourBranches, lm.plazas);
     fputs(text, stdout); fputc('\n', stdout); fflush(stdout);
     char fn[64]; LmStamp(fn, sizeof fn, "txt");
     FILE *f = fopen(fn, "w");
@@ -249,20 +249,22 @@ static void LmLoadTemplate(int t) {
     const LayoutConf *c = MapgenLayoutConfOf(t);
     if (!c) return;
     lm = *c;
-    if (cfg.monster_density > 0) lm.density /= cfg.monster_density;      /* maps.dat-Wert, nicht der skalierte */
 }
 
 static void LmClamp(void) {
     if (lm.style < 0 || lm.style > 2) lm.style = 0;
     if (lm.width < 4096) lm.width = 4096;
-    if (lm.height < 4096) lm.height = 4096;
+    if (lm.height < 2048) lm.height = 2048;
     if (lm.width > MAP_GRID - 512) lm.width = MAP_GRID - 512;
     if (lm.height > MAP_GRID - 512) lm.height = MAP_GRID - 512;
-    if (lm.spacing < 1000) lm.spacing = 1000;
+    if (lm.spacing < 512) lm.spacing = 512;
     if (lm.spineNodes < 2) lm.spineNodes = 2;
     if (lm.branchMin < 1) lm.branchMin = 1;
     if (lm.branchMax < lm.branchMin) lm.branchMax = lm.branchMin;
-    if (lm.density < 0) lm.density = 0;
+    if (lm.monsters < 0) lm.monsters = 0;
+    if (lm.minibosses < 0) lm.minibosses = 0;
+    if (lm.secrets < 0) lm.secrets = 0;
+    lm.densityMul = cfg.monster_density;
 }
 
 void GameLivemap(void) {
@@ -274,8 +276,8 @@ void GameLivemap(void) {
     if (!Canvas || !UiInitFont()) return;
     int black = FlatTexture(GC(0, 0, 0), 255);
     memset(&lm, 0, sizeof lm);
-    strcpy(lm.name, "Livemap"); lm.style = 0; lm.width = 16384; lm.height = 32768; lm.seed = 1; lm.spacing = 2400; lm.spineNodes = 40; lm.branches = 20;
-    lm.branchMin = 2; lm.branchMax = 6; lm.density = 4; lm.tourBranches = 1; lm.plazas = 8;
+    strcpy(lm.name, "Livemap"); lm.style = 0; lm.width = 24576; lm.height = 6144; lm.seed = 1; lm.spacing = 768; lm.spineNodes = 60; lm.branches = 20;
+    lm.branchMin = 2; lm.branchMax = 6; lm.monsters = 300; lm.minibosses = 3; lm.secrets = 8; lm.densityMul = cfg.monster_density; lm.tourBranches = 1; lm.plazas = 12;
     LmLoadTemplate(0);
     lmPrev = lm; lmPrev.seed++;                       /* erzwingt den ersten Aufbau */
     int prevVar = -1, prevMode = -1;
@@ -321,7 +323,7 @@ void GameLivemap(void) {
         UiFill(X, 0, 840, 1080, COL_BG);
         UiFill(X, 0, 4, 1080, COL_INK);
         UiText(X + 24, 12, 32, COL_INK, "Livemap  [layout]");
-        double y = 62, st = 44, lx = X + 24;
+        double y = 62, st = 40, lx = X + 24;
         int ch = 0; (void)ch;
         { int tmax = TemplateCount > 0 ? TemplateCount - 1 : 0; char tn[80]; snprintf(tn, sizeof tn, "%d %s", lmTemplate + 1, TemplateCount > 0 && lmTemplate < TemplateCount ? LayoutNames[lmTemplate] : "-");
           UiSelect(lx, y, 150, 300, "Vorlage", &lmTemplate, 0, tmax, tn);
@@ -330,14 +332,16 @@ void GameLivemap(void) {
         UiTextField(1, lx, y, 250, 340, "name", lm.name, 40); y += st;
         { const char *sn[3] = { "field", "temple", "ruins" }; ch |= UiSelect(lx, y, 250, 220, "style", &lm.style, 0, 2, sn[lm.style]); } y += st;
         ch |= UiNumField(2, lx, y, 250, 220, "width", T_INT, &lm.width, 4096, MAP_GRID - 512, 512); y += st;
-        ch |= UiNumField(3, lx, y, 250, 220, "height", T_INT, &lm.height, 4096, MAP_GRID - 512, 512); y += st;
+        ch |= UiNumField(3, lx, y, 250, 220, "height", T_INT, &lm.height, 2048, MAP_GRID - 512, 512); y += st;
         ch |= UiNumField(4, lx, y, 250, 220, "seed", T_UINT, &lm.seed, 0, 4294967295.0, 1); y += st;
-        ch |= UiNumField(5, lx, y, 250, 220, "spacing", T_INT, &lm.spacing, 1000, 20000, 100); y += st;
+        ch |= UiNumField(5, lx, y, 250, 220, "spacing", T_INT, &lm.spacing, 512, 4096, 64); y += st;
         ch |= UiNumField(6, lx, y, 250, 220, "spine_nodes", T_INT, &lm.spineNodes, 2, 1500, 1); y += st;
         ch |= UiNumField(7, lx, y, 250, 220, "branches", T_INT, &lm.branches, 0, 800, 1); y += st;
         ch |= UiNumField(8, lx, y, 250, 220, "branch_min", T_INT, &lm.branchMin, 1, 40, 1); y += st;
         ch |= UiNumField(9, lx, y, 250, 220, "branch_max", T_INT, &lm.branchMax, 1, 60, 1); y += st;
-        ch |= UiNumField(10, lx, y, 250, 220, "density", T_DBL, &lm.density, 0, 40, 0.5); y += st;
+        ch |= UiNumField(10, lx, y, 250, 220, "monsters", T_INT, &lm.monsters, 0, 3800, 10); y += st;
+        ch |= UiNumField(13, lx, y, 250, 220, "minibosses", T_INT, &lm.minibosses, 0, 100, 1); y += st;
+        ch |= UiNumField(14, lx, y, 250, 220, "secrets", T_INT, &lm.secrets, 0, 200, 1); y += st;
         ch |= UiCheck(lx, y + 2, "tour_branches", &lm.tourBranches); y += st;
         ch |= UiNumField(11, lx, y, 250, 220, "plazas", T_INT, &lm.plazas, 0, 300, 1); y += st + 14;
         { int v1 = lmVar + 1; UiText(lx, y + 6, 20, COL_INK, "Variation (1-10)");
@@ -361,7 +365,7 @@ void GameLivemap(void) {
         DrawOutput(0);
         DrawImage(black, 0, 0, ww, wh);
         DrawImage(Canvas, (int)floor(rx + 0.5), (int)floor(ry + 0.5), (int)floor(zw + 0.5), (int)floor(zh + 0.5));
-        if (getenv("PANOPTYCUS_SHOT") && getenv("PANOPTYCUS_SHOT_FILE")) { static int fr = 0; if (++fr == atoi(getenv("PANOPTYCUS_SHOT")) && lmRunning) SaveScreenshot(getenv("PANOPTYCUS_SHOT_FILE")); }
+        if (getenv("SUPERPANOPTYCUS_SHOT") && getenv("SUPERPANOPTYCUS_SHOT_FILE")) { static int fr = 0; if (++fr == atoi(getenv("SUPERPANOPTYCUS_SHOT")) && lmRunning) SaveScreenshot(getenv("SUPERPANOPTYCUS_SHOT_FILE")); }
         FlipBuffers();
     }
     LmExpPoll(1);

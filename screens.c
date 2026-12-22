@@ -343,7 +343,7 @@ static void DrawClassArtwork(int c, double x, double y, double w, double h) {
     for (int i = -6; i <= 6; i++) UiFillA(cx + i * w * 0.07 - 10, y, 20, h, 0xFFFFFF, 18);   /* Lichtstreifen */
     UiFillA(x, y + h * 0.78, w, h * 0.22, 0x000000, 90);
     double s = w * 0.62;
-    DrawImageScaled(Tex_head[c], (int)(cx - s / 2), (int)(cy - s / 2 - 20), (int)s, (int)s);
+    DrawImageScaled(Tex_body[c][0], (int)(cx - s / 2), (int)(cy - s / 2 - 20), (int)s, (int)s);
     DrawImageScaled(UiIcon[WEAPON_ICON[c]], (int)(x + w * 0.04), (int)(y + h * 0.52), (int)(w * 0.26), (int)(w * 0.26));
     DrawImageScaled(UiIcon[OFFHAND_ICON[c]], (int)(x + w * 0.70), (int)(y + h * 0.52), (int)(w * 0.26), (int)(w * 0.26));
     UiFill(x - 4, y - 4, w + 8, 4, COL_INK); UiFill(x - 4, y + h, w + 8, 4, COL_INK);
@@ -1004,7 +1004,7 @@ static void ShopConfirmDialog(void) {
 }
 
 static void ShopTab(void) {
-    { static int hook = 0; if (!hook && getenv("PANOPTYCUS_SHOPCONFIRM")) { hook = 1; shopConfirm = atoi(getenv("PANOPTYCUS_SHOPCONFIRM")); } }   /* Test-Hook */
+    { static int hook = 0; if (!hook && getenv("SUPERPANOPTYCUS_SHOPCONFIRM")) { hook = 1; shopConfirm = atoi(getenv("SUPERPANOPTYCUS_SHOPCONFIRM")); } }   /* Test-Hook */
     uiBlock = shopConfirm >= 0;
     ShopCheckPeriods();
     /* Reiterzeilen */
@@ -1158,7 +1158,7 @@ static void SettingsTab(void) {
     static double snapshot[256]; static int haveSnap = 0;
     UiPanel(20, 96, 1880, 960);
     UiPanelTitle(20, 96, 1880, "Einstellungen");
-    UiText(44, 146, 20, COL_MUTED, "Änderungen gelten sofort und werden in panoptycus.conf gespeichert. Weitere Werte (Balancing, Karten ...) stehen im Ordner data/.");
+    UiText(44, 146, 20, COL_MUTED, "Änderungen gelten sofort und werden in superpanoptycus.conf gespeichert. Weitere Werte (Balancing, Karten ...) stehen im Ordner data/.");
     int n = 0;
     for (int i = 0; i < cfgCount; i++) if (cfgDefs[i].ranged && (DebugMode() || strcmp(cfgDefs[i].name, "collision"))) n++;
     double off = UiScrollBegin(&scSettings, 24, 180, 1872, 860, n * 56 + 80);
@@ -1177,7 +1177,7 @@ static void SettingsTab(void) {
         } else {
             UiNumField(6000 + i, 60, y, 520, 220, label, T_DBL, d->val, d->userMin, d->userMax, d->userStep);
             UiTextf(1000, y + 8, 18, COL_MUTED, "erlaubt: %.10g bis %.10g", d->userMin, d->userMax);
-            if (v < d->userMin || v > d->userMax) UiText(1380, y + 8, 18, COL_BAD, "außerhalb des Bereichs (aus panoptycus.conf übernommen)");
+            if (v < d->userMin || v > d->userMax) UiText(1380, y + 8, 18, COL_BAD, "außerhalb des Bereichs (aus superpanoptycus.conf übernommen)");
             if (!strcmp(d->name, "gamespeed") && v < 1) UiText(1380, y + 8, 18, COL_MUTED, "Zeitlupe");
             if (!strcmp(d->name, "max_fps") && v <= 0) UiText(1380, y + 8, 18, COL_MUTED, "unbegrenzt");
         }
@@ -1185,7 +1185,7 @@ static void SettingsTab(void) {
         y += 56;
     }
     UiScrollEnd();
-    /* Änderungen erkennen und panoptycus.conf schreiben */
+    /* Änderungen erkennen und superpanoptycus.conf schreiben */
     int changed = !haveSnap;
     for (int i = 0; i < cfgCount && i < 256; i++) { if (snapshot[i] != *cfgDefs[i].val) changed = 1; }
     if (changed) {

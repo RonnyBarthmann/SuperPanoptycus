@@ -1,6 +1,6 @@
 name: Desktop-Pakete
 
-# Baut bei jedem Push ein Windows-ZIP (panoptycus.exe + data/) und ein Linux-TAR.GZ (panoptycus + data/).
+# Baut bei jedem Push ein Windows-ZIP (superpanoptycus.exe + data/) und ein Linux-TAR.GZ (superpanoptycus + data/).
 on:
   workflow_dispatch:
   push:
@@ -21,16 +21,16 @@ jobs:
         run: make -j"$(nproc)" CFLAGS="-O2 -Wall -Wextra -std=c11 $(pkg-config --cflags sdl2 SDL2_image)" all
       - name: Paket
         run: |
-          d=pkg/panoptycus
+          d=pkg/superpanoptycus
           mkdir -p "$d"
-          cp panoptycus launcher panoptycus-portable.sh README.md LICENSE AUTHORS CONTRIBUTORS "$d"/
+          cp superpanoptycus launcher superpanoptycus-portable.sh README.md LICENSE AUTHORS CONTRIBUTORS "$d"/
           cp -r data doc "$d"/
-          rm -f "$d"/data/panoptycus.conf "$d"/data/panoptycus.dat "$d"/data/panoptycus.dat.bak
-          tar czf panoptycus-linux-x86_64.tar.gz -C pkg panoptycus
+          rm -f "$d"/data/superpanoptycus.conf "$d"/data/superpanoptycus.dat "$d"/data/superpanoptycus.dat.bak
+          tar czf superpanoptycus-linux-x86_64.tar.gz -C pkg superpanoptycus
       - uses: actions/upload-artifact@v4
         with:
-          name: panoptycus-linux
-          path: panoptycus-linux-x86_64.tar.gz
+          name: superpanoptycus-linux
+          path: superpanoptycus-linux-x86_64.tar.gz
 
   windows:
     runs-on: ubuntu-latest
@@ -48,20 +48,20 @@ jobs:
           P=x86_64-w64-mingw32
           SDL="$PWD/SDL2-${SDL2_VERSION}/$P"; IMG="$PWD/SDL2_image-${SDL2_IMAGE_VERSION}/$P"
           SRCS="main.c sdl_wrapper.c sdl_wrapper_sw.c config.c items.c raster.c mapgen.c pngout.c export.c game.c"
-          $P-gcc -std=gnu11 -O2 -Wall -I"$SDL/include/SDL2" -I"$IMG/include/SDL2" -o panoptycus.exe $SRCS \
+          $P-gcc -std=gnu11 -O2 -Wall -I"$SDL/include/SDL2" -I"$IMG/include/SDL2" -o superpanoptycus.exe $SRCS \
             -L"$SDL/lib" -L"$IMG/lib" -lSDL2 -lSDL2_image -l:libz.a -lm -static-libgcc
           $P-gcc -std=gnu11 -O2 -Wall -I"$SDL/include/SDL2" -I"$IMG/include/SDL2" -mwindows -o launcher.exe launcher.c \
             sdl_wrapper.c sdl_wrapper_sw.c config.c items.c raster.c pngout.c -L"$SDL/lib" -L"$IMG/lib" -lSDL2 -lSDL2_image -l:libz.a -lm -static-libgcc
           mkdir -p dll && cp "$SDL/bin/"*.dll "$IMG/bin/"*.dll dll/
       - name: Paket
         run: |
-          d=pkg/panoptycus
+          d=pkg/superpanoptycus
           mkdir -p "$d"
-          cp panoptycus.exe launcher.exe dll/*.dll panoptycus-portable.bat README.md LICENSE AUTHORS CONTRIBUTORS "$d"/
+          cp superpanoptycus.exe launcher.exe dll/*.dll superpanoptycus-portable.bat README.md LICENSE AUTHORS CONTRIBUTORS "$d"/
           cp -r data doc "$d"/
-          rm -f "$d"/data/panoptycus.conf "$d"/data/panoptycus.dat "$d"/data/panoptycus.dat.bak
-          (cd pkg && zip -r ../panoptycus-windows-x64.zip panoptycus)
+          rm -f "$d"/data/superpanoptycus.conf "$d"/data/superpanoptycus.dat "$d"/data/superpanoptycus.dat.bak
+          (cd pkg && zip -r ../superpanoptycus-windows-x64.zip superpanoptycus)
       - uses: actions/upload-artifact@v4
         with:
-          name: panoptycus-windows
-          path: panoptycus-windows-x64.zip
+          name: superpanoptycus-windows
+          path: superpanoptycus-windows-x64.zip

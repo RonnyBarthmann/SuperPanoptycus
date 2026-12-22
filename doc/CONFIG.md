@@ -7,17 +7,17 @@ Pflichtdateien werden beim Start als Liste gemeldet (das Spiel startet dann nich
 
 | Datei | normal (Linux) | normal (Windows) | mit `--local` / `--portable` |
 |---|---|---|---|
-| Einstellungen `panoptycus.conf` | `~/.config/panoptycus/` (bzw. `$XDG_CONFIG_HOME/panoptycus/`) | `%APPDATA%\panoptycus\` | `data/panoptycus.conf` |
-| Spielstand `panoptycus.dat` | `~/.local/share/panoptycus/` (bzw. `$XDG_DATA_HOME/panoptycus/`) | `%APPDATA%\panoptycus\` | `data/panoptycus.dat` |
-| Vorlage | `data/panoptycus.default.conf` | | |
+| Einstellungen `superpanoptycus.conf` | `~/.config/superpanoptycus/` (bzw. `$XDG_CONFIG_HOME/superpanoptycus/`) | `%APPDATA%\superpanoptycus\` | `data/superpanoptycus.conf` |
+| Spielstand `superpanoptycus.dat` | `~/.local/share/superpanoptycus/` (bzw. `$XDG_DATA_HOME/superpanoptycus/`) | `%APPDATA%\superpanoptycus\` | `data/superpanoptycus.dat` |
+| Vorlage | `data/superpanoptycus.default.conf` | | |
 
 * Die jeweils andere Variante wird ignoriert.
-* Fehlt `panoptycus.conf`, wird sie aus `data/panoptycus.default.conf` angelegt. Das Spiel schreibt sie neu, wenn Sie
+* Fehlt `superpanoptycus.conf`, wird sie aus `data/superpanoptycus.default.conf` angelegt. Das Spiel schreibt sie neu, wenn Sie
   in der Ansicht „Einstellungen“ etwas ändern.
-* `panoptycus-portable.sh` / `.bat` starten das Spiel mit `--local`.
+* `superpanoptycus-portable.sh` / `.bat` starten das Spiel mit `--local`.
 * Android: App-Speicher; UEFI: eingebettete Konfiguration, siehe [ANDROID.md](ANDROID.md), [UEFI.md](UEFI.md).
 
-## 2. Format der `panoptycus.conf`
+## 2. Format der `superpanoptycus.conf`
 
 * Eine Zeile je Einstellung: `name = wert`. Zahlen mit Punkt als Dezimaltrenner. Unbekannte Namen werden mit einer Warnung auf
   stderr ignoriert; ein Wert, der keine Zahl ist, ebenfalls.
@@ -29,9 +29,9 @@ Pflichtdateien werden beim Start als Liste gemeldet (das Spiel startet dann nich
 * Alte Schlüssel (`renderHeight`, `renderDistance`) werden übernommen; `hero_slots_start/max` werden ignoriert.
 * Die Kurzschreibweise der Wachstumsformeln: `PowerCurve(Level) = power_base · 10^(power_exp · Level / 100)`.
 
-## 3. Alle Schlüssel der `panoptycus.conf`
+## 3. Alle Schlüssel der `superpanoptycus.conf`
 
-Die Abschnitte entsprechen der Datei. Die Standardwerte stammen aus `data/panoptycus.default.conf` bzw. `config.h`
+Die Abschnitte entsprechen der Datei. Die Standardwerte stammen aus `data/superpanoptycus.default.conf` bzw. `config.h`
 (X-Makro `CFG_LIST`; dort neue Schlüssel eintragen).
 
 ### Helden
@@ -50,7 +50,7 @@ Die Abschnitte entsprechen der Datei. Die Standardwerte stammen aus `data/panopt
 | `render_height` | `1080` | 360 … 2160 (Schritt 120) | Interne Render-Auflösung (Höhe in Pixeln, Breite = 16:9) |
 | `render_distance` | `1024` | 256 … 4096 (Schritt 128) | Sichtweite der Kartenkacheln |
 | `vsync` | `1` | 0 … 1 (Schritt 1) | Vertikale Synchronisation (0 = aus, 1 = an) |
-| `force_software` | `0` | – | Software-Renderer erzwingen (0 = nur wenn die Grafikkarte nicht nutzbar ist, 1 = immer; auch: --software oder PANOPTYCUS_SOFTWARE_RENDERING=1) |
+| `force_software` | `0` | – | Software-Renderer erzwingen (0 = nur wenn die Grafikkarte nicht nutzbar ist, 1 = immer; auch: --software oder SUPERPANOPTYCUS_SOFTWARE_RENDERING=1) |
 | `sw_threads` | `-1` | – | Render-Threads des Software-Renderers (0 = aus, -1 = halbe Anzahl der System-Threads, ab 2; n = feste Anzahl) |
 | `max_fps` | `60` | 0 … 360 (Schritt 10) | Maximale Bildrate (0 = unbegrenzt) |
 | `floating_text` | `1` | 0 … 1 (Schritt 1) | Schadenszahlen anzeigen (0 = aus, 1 = an) |
@@ -198,7 +198,7 @@ Diese Dateien sind **Pflichtdateien** neben der Konfiguration (gleiches Format; 
 | `shop.dat` | die Shop-Angebote, je ein `[offer]`-Block: `id` (eindeutig, max. 31 Zeichen; daran hängt der Kauf-Zähler im Spielstand), `path` (Reiterebenen mit `/`, z. B. `Kostenlos/Täglich`; die Reiter ergeben sich aus den Pfaden in Dateireihenfolge), `name`, `info`, `give` (Item-ID wie `wings_magic`, `bag_rare`, `scroll_luck` oder `diamonds`, `random_stone`, `random_stone_weapon`/`_armor`/`_jewelry`, `random_ring`, `random_necklace`, `material_shop`), `amount`, `limit` (`none`, `daily N`, `weekly N`, `monthly N`, `savegame N`), `cost` (Diamanten). |
 | `craft.dat` | die Herstellungsrezepte, je ein `[recipe]`-Block: `group` (`weapon`, `offhand`, `armor`, `material`, `stone`, `jewelstone`), `tier` + `level` (Waffen/Rüstung: Stufe und Mindest-Level des Slots aus `slot_levels`; Nebenwaffen nur `tier`) oder `out` (Item-ID des Ergebnisses), `in` (Item-ID des Stapels, z. B. `iron`, `steel`, `platinum`, `mithril`, `stone_weapon_normal`), `amount`, `gold`. Die Rezepte gelten für alle Heldenklassen bzw. Rüstungsteile. |
 | `monsters.dat` | die fünf Monstertypen (`[monster]`): `name`, `hp`, `attack`, `speed`, `radius`, `ranged`. |
-| `maps.dat` | `[layout]`-Blöcke (Wegenetze, siehe [MAPGEN.md](MAPGEN.md)), `[chapter]`, `[temple]`, `[ruins]`. Anzahl der Karten, Kapitel, Tempel und Ruinen ist frei wählbar; alte Spielstände werden beim Laden auf den neuen Aufbau umgerechnet. Der Kopf der Datei erklärt alle Schlüssel. |
+| `maps.dat` | `[layout]`-Blöcke (Sidescroller-Karten, siehe [MAPGEN.md](MAPGEN.md)), `[chapter]`, `[temple]`, `[ruins]`. Anzahl der Karten, Kapitel, Tempel und Ruinen ist frei wählbar; alte Spielstände werden beim Laden auf den neuen Aufbau umgerechnet. Der Kopf der Datei erklärt alle Schlüssel. |
 
 Fest im Quelltext (nicht konfigurierbar): Zahl der Stufen (6), Klassen (7), Ausrüstungsplätze (14), Heldenplätze (16), Inventar (168),
 Skills ([SOURCECODE.md](SOURCECODE.md), `data.c`).
@@ -222,35 +222,36 @@ Skills ([SOURCECODE.md](SOURCECODE.md), `data.c`).
 
 | Variable | Wirkung |
 |---|---|
-| `PANOPTYCUS_SOFTWARE_RENDERING=1` | Software-Renderer benutzen (wie `--software` / `force_software = 1`) |
-| `PANOPTYCUS_SW_THREADS=n` | überschreibt `sw_threads` (0 = aus, −1 = halbe Thread-Zahl, n = fest) |
-| `PANOPTYCUS_NOSHM=1` | beim direkten X11-Fenster kein MIT-SHM benutzen (z. B. bei Remote-X11) |
-| `PANOPTYCUS_FPS=1` | gibt alle 2 s Bildrate, Simulationsrückstand, offene Kartenaufträge und Kartenspeicher auf stderr aus |
+| `SUPERPANOPTYCUS_SOFTWARE_RENDERING=1` | Software-Renderer benutzen (wie `--software` / `force_software = 1`) |
+| `SUPERPANOPTYCUS_SW_THREADS=n` | überschreibt `sw_threads` (0 = aus, −1 = halbe Thread-Zahl, n = fest) |
+| `SUPERPANOPTYCUS_NOSHM=1` | beim direkten X11-Fenster kein MIT-SHM benutzen (z. B. bei Remote-X11) |
+| `SUPERPANOPTYCUS_FPS=1` | gibt alle 2 s Bildrate, Simulationsrückstand, offene Kartenaufträge und Kartenspeicher auf stderr aus |
 
 ### Für Entwickler und Tests
 
 | Variable | Wirkung |
 |---|---|
-| `PANOPTYCUS_SOFTWARE=1` | SDL-eigener Software-Renderer (statt GPU) – für Tests ohne Grafikkarte, mit `SDL_VIDEODRIVER=dummy` |
-| `PANOPTYCUS_SEED=n` | Startwert von `srand()` (Zufall im Spiel: Treffer, Kisten); Karten sind davon unabhängig |
-| `PANOPTYCUS_SIM=n` | keine Oberfläche: `n` Bilder simulieren und Statistik ausgeben |
-| `PANOPTYCUS_SIM_HEROES=n` | bei `SIM`: Anzahl Helden |
-| `PANOPTYCUS_SIM_STAGE=n` | bei `SIM`: Karte, auf der simuliert wird |
-| `PANOPTYCUS_SIM_VERBOSE=1` | bei `SIM`: Zustand je Held ausgeben |
-| `PANOPTYCUS_OFFLINE=s` | tut so, als sei der letzte Spielstand `s` Sekunden alt (Offline-Punkte testen) |
-| `PANOPTYCUS_OFFCATCH=s` | holt beim Start sofort `s` Sekunden Offline-Zeit nach (wie ein Klick auf die Uhr, aber beliebig lang) |
-| `PANOPTYCUS_OFFTEST=Level,Karte,Sekunden` | vergleicht Vollsimulation und Offline-Näherung für einen Helden (Eichung der `OFF_*`-Konstanten in `sim.c`) |
-| `PANOPTYCUS_OFFLINE_ABORT=s` | Offline-Fortschritt nach `s` Sekunden abbrechen |
-| `PANOPTYCUS_OFFLINE_SHOT=datei` | Screenshot während des Offline-Fortschritts |
-| `PANOPTYCUS_QUIT_AFTER=s` | Spiel nach `s` Sekunden beenden |
-| `PANOPTYCUS_SHOT=n`, `PANOPTYCUS_SHOT_FILE=datei` | Screenshot (BMP) im Engine-Schritt `n` (Standarddatei `shot.bmp`) |
-| `PANOPTYCUS_GFXDUMP=ordner` | jede erzeugte Grafik als `gNN.ppm` ablegen |
-| `PANOPTYCUS_HELP=1` | Skill-Hilfe dauerhaft anzeigen (wie gehaltenes `F1`) |
-| `PANOPTYCUS_SCREEN=hero` oder `m<Reiter>` | direkt in die Vollbild-Ansicht bzw. in den Menü-Reiter mit der Nummer starten (0 Helden … 5 Einstellungen) |
-| `PANOPTYCUS_DEBUG=1` | Entwicklermodus einschalten (wie `--debug` / `debug = 1`) |
-| `PANOPTYCUS_DEBUGKEYS=uk…` | Entwicklermodus einschalten und diese Tasten abspielen (Debug-Tasten gibt es nur im Entwicklermodus): `u` alle Karten freischalten, `k` Gold/Material, `l` Level-Up des aktiven Helden, `0` Karten neu starten |
-| `PANOPTYCUS_TEST_ZOOM="zoom,u0,v0"` | Startzoom der Ansicht |
-| `PANOPTYCUS_EDDEMO`, `_EDTEST`, `_EDVIEW`, `_EDSEL` | Test-Haken des Savegame-Editors (siehe `editor.c`) |
+| `SUPERPANOPTYCUS_SOFTWARE=1` | SDL-eigener Software-Renderer (statt GPU) – für Tests ohne Grafikkarte, mit `SDL_VIDEODRIVER=dummy` |
+| `SUPERPANOPTYCUS_WARP=n` | Test: vor dem Anzeigen n Ticks vorsimulieren (`SUPERPANOPTYCUS_WARP_STAGE=s` wählt die Karte) |
+| `SUPERPANOPTYCUS_SEED=n` | Startwert von `srand()` (Zufall im Spiel: Treffer, Kisten); Karten sind davon unabhängig |
+| `SUPERPANOPTYCUS_SIM=n` | keine Oberfläche: `n` Bilder simulieren und Statistik ausgeben |
+| `SUPERPANOPTYCUS_SIM_HEROES=n` | bei `SIM`: Anzahl Helden |
+| `SUPERPANOPTYCUS_SIM_STAGE=n` | bei `SIM`: Karte, auf der simuliert wird |
+| `SUPERPANOPTYCUS_SIM_VERBOSE=1` | bei `SIM`: Zustand je Held ausgeben |
+| `SUPERPANOPTYCUS_OFFLINE=s` | tut so, als sei der letzte Spielstand `s` Sekunden alt (Offline-Punkte testen) |
+| `SUPERPANOPTYCUS_OFFCATCH=s` | holt beim Start sofort `s` Sekunden Offline-Zeit nach (wie ein Klick auf die Uhr, aber beliebig lang) |
+| `SUPERPANOPTYCUS_OFFTEST=Level,Karte,Sekunden` | vergleicht Vollsimulation und Offline-Näherung für einen Helden (Eichung der `OFF_*`-Konstanten in `sim.c`) |
+| `SUPERPANOPTYCUS_OFFLINE_ABORT=s` | Offline-Fortschritt nach `s` Sekunden abbrechen |
+| `SUPERPANOPTYCUS_OFFLINE_SHOT=datei` | Screenshot während des Offline-Fortschritts |
+| `SUPERPANOPTYCUS_QUIT_AFTER=s` | Spiel nach `s` Sekunden beenden |
+| `SUPERPANOPTYCUS_SHOT=n`, `SUPERPANOPTYCUS_SHOT_FILE=datei` | Screenshot (BMP) im Engine-Schritt `n` (Standarddatei `shot.bmp`) |
+| `SUPERPANOPTYCUS_GFXDUMP=ordner` | jede erzeugte Grafik als `gNN.ppm` ablegen |
+| `SUPERPANOPTYCUS_HELP=1` | Skill-Hilfe dauerhaft anzeigen (wie gehaltenes `F1`) |
+| `SUPERPANOPTYCUS_SCREEN=hero` oder `m<Reiter>` | direkt in die Vollbild-Ansicht bzw. in den Menü-Reiter mit der Nummer starten (0 Helden … 5 Einstellungen) |
+| `SUPERPANOPTYCUS_DEBUG=1` | Entwicklermodus einschalten (wie `--debug` / `debug = 1`) |
+| `SUPERPANOPTYCUS_DEBUGKEYS=uk…` | Entwicklermodus einschalten und diese Tasten abspielen (Debug-Tasten gibt es nur im Entwicklermodus): `u` alle Karten freischalten, `k` Gold/Material, `l` Level-Up des aktiven Helden, `0` Karten neu starten |
+| `SUPERPANOPTYCUS_TEST_ZOOM="zoom,u0,v0"` | Startzoom der Ansicht |
+| `SUPERPANOPTYCUS_EDDEMO`, `_EDTEST`, `_EDVIEW`, `_EDSEL` | Test-Haken des Savegame-Editors (siehe `editor.c`) |
 
 ### Vom System gelesen
 

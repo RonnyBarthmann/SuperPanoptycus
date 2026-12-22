@@ -6,7 +6,7 @@
 int main(int argc, char **argv) {
     const char *dir = argc > 1 ? argv[1] : ".";
     LayoutConf c; memset(&c, 0, sizeof c);
-    strcpy(c.name, "t"); c.style = 0; c.seed = 3; c.width = 8192; c.height = 6144; c.spacing = 1500; c.spineNodes = 10; c.branches = 3; c.branchMin = 2; c.branchMax = 3; c.density = 3; c.tourBranches = 1; c.plazas = 2;
+    strcpy(c.name, "t"); c.style = 0; c.seed = 3; c.width = 8192; c.height = 6144; c.spacing = 768; c.spineNodes = 10; c.branches = 3; c.branchMin = 2; c.branchMax = 3; c.monsters = 40; c.minibosses = 1; c.densityMul = 1; c.tourBranches = 1; c.plazas = 2;
     MapLayout *L = MapgenBuildLayout(&c);
     if (!L) { puts("Layout fehlgeschlagen"); return 1; }
     MapgenRegister(15, L, 0, 10);

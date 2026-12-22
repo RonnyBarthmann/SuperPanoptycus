@@ -204,6 +204,7 @@ static void GodDrawEntitiesNear(void) {         /* echte Figuren */
     GodWorldBegin();
     for (int in = 0; in < MAX_HEROES; in++) {
         if (!instances[in].used) continue;
+        DrawChests(in, godX, godY);
         for (int i = 0; i < instances[in].nMon; i++) DrawMonster(in, i, godX, godY);
         DrawProjectiles(in, godX, godY);
         DrawEffects(in, godX, godY);

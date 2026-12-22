@@ -10,14 +10,14 @@
 #include "game.h"
 #include "config.h"
 
-#define WINDOW_TITLE  "Panoptycus"
+#define WINDOW_TITLE  "SuperPanoptycus"
 
 static void PrintHelp(FILE *f)
 {
     fputs(
-"Panoptycus - Idle-RPG\n"
+"SuperPanoptycus - Idle-RPG\n"
 "\n"
-"Aufruf: panoptycus [Optionen]\n"
+"Aufruf: superpanoptycus [Optionen]\n"
 "\n"
 "Optionen:\n"
 "  --help, -h, /?            diese Hilfe anzeigen und beenden\n"
@@ -59,10 +59,10 @@ int main(int argc, char **argv)
     if (winW < 320) winW = 320;
     if (winH < 200) winH = 200;
 
-    const char *envSw = getenv("PANOPTYCUS_SOFTWARE_RENDERING");
+    const char *envSw = getenv("SUPERPANOPTYCUS_SOFTWARE_RENDERING");
     if ((envSw && !strcmp(envSw, "1")) || cfg.force_software == 1) software = 1;
     SDL_Wrapper_SetSoftwareThreads(cfg.sw_threads);
-    if (SDL_Wrapper_Init(winW, winH, editor ? "Panoptycus - Savegame-Editor" : WINDOW_TITLE, software) != 0) {
+    if (SDL_Wrapper_Init(winW, winH, editor ? "SuperPanoptycus - Savegame-Editor" : WINDOW_TITLE, software) != 0) {
         fprintf(stderr, "Fehler: SDL konnte nicht initialisiert werden.\n");
         return 1;
     }

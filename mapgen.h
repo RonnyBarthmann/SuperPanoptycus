@@ -1,4 +1,4 @@
-/* Generierte Karten: Layouts (Wegenetze), Chunk-Erzeugung und Chunk-Verwaltung mit Threads.
+/* Generierte Sidescroller-Karten: Layouts (Kachelraster), Chunk-Erzeugung und Chunk-Verwaltung mit Threads.
  *
  * Alle Karten liegen in einem virtuellen Koordinatensystem: Karte (Layout L, Variante V) beginnt bei
  * (L * MAP_GRID, V * MAP_GRID). Die Welt wird in quadratische Chunks (Zweierpotenz, Standard 512 px)
@@ -13,6 +13,12 @@
 #define MAPGEN_MAX_WAY     6000
 #define MAPGEN_MAX_SPAWN   4000
 #define MAPGEN_VARIANTS    10
+#define MAPGEN_MAX_CHESTSPOT 4096
+#define MG_TILE            64       /* Kantenlänge einer Kachel in Pixeln */
+#define MG_HERO_HH         36       /* halbe Körperhöhe eines Helden */
+
+/* Kachel-Arten: Fels, Luft, Leiter, Seil, Plattform (von unten durchlässig), Geheimgang (sieht wie Fels aus, ist begehbar) */
+enum { MT_SOLID = 0, MT_AIR, MT_LADDER, MT_ROPE, MT_PLATFORM, MT_SECRET };
 
 enum { MAPSTYLE_FIELD = 0, MAPSTYLE_TEMPLE = 1, MAPSTYLE_RUINS = 2 };
 enum { SPAWN_NORMAL = 0, SPAWN_MINIBOSS = 1, SPAWN_BOSS = 2 };
@@ -23,23 +29,32 @@ typedef struct {
     int      style;                 /* MAPSTYLE_* */
     int      width, height;         /* Pixel */
     unsigned seed;
-    int      spacing;               /* Abstand der Wegknoten (Pixel) */
-    int      spineNodes;            /* Länge des Hauptwegs (Knoten) */
-    int      branches, branchMin, branchMax;   /* Seitengassen: Anzahl, Länge in Knoten */
-    double   density;               /* Monster je 1000 Pixel Weg */
-    int      tourBranches;          /* 1 = Autopilot läuft auch alle Seitengassen ab */
-    int      plazas;                /* zusätzliche Plätze */
+    int      spacing;               /* Breite eines Raums (Pixel) */
+    int      spineNodes;            /* Länge des Hauptwegs (Räume) */
+    int      branches, branchMin, branchMax;   /* Abzweige: Anzahl, Länge in Räumen */
+    int      monsters;              /* Anzahl normaler Monster */
+    int      minibosses;            /* Anzahl Zwischenbosse */
+    int      secrets;               /* Geheimräume (0 = automatisch) */
+    double   densityMul;            /* Faktor auf die Monsterzahl (monster_density) */
+    int      tourBranches;          /* 1 = Autopilot läuft auch alle Abzweige ab */
+    int      plazas;                /* hohe Hallen */
 } LayoutConf;
 
-typedef struct { double x, y; int role; } MgSpawn;
+typedef struct { double x, y; int role; } MgSpawn;     /* y = Bodenhöhe (Füße) */
+typedef struct { double x, y; int rank; } MgChest;     /* Kistenplatz; rank: 0 normal, 1 abgelegen, 2 geheim */
 
 typedef struct MapLayout MapLayout;
 
 /* ---- Layouts (Hauptthread, beim Start) ---- */
-MapLayout *MapgenBuildLayout(const LayoutConf *conf);               /* erzeugt das Wegenetz; NULL bei Fehler */
+MapLayout *MapgenBuildLayout(const LayoutConf *conf);               /* erzeugt die Karte; NULL bei Fehler */
 void       MapgenFreeLayout(MapLayout *l);
 void       MapgenLayoutInfo(const MapLayout *l, double *startX, double *startY, double *startDirX, double *startDirY,
                             const double **wayXY, int *nWay, const MgSpawn **spawns, int *nSpawn, double *pathLen);
+
+/* Kachelraster und Kistenplätze */
+void MapgenLayoutGrid(const MapLayout *l, const unsigned char **tiles, int *tw, int *th, const MgChest **chests, int *nChest);
+int  MapgenNodeAt(const MapLayout *l, double lx, double ly);       /* Wegknoten des Raums an der kartenlokalen Position, -1 = keiner */
+int  MapgenTileAt(int wx, int wy);                                 /* Kachel (MT_*) an einer Weltposition */
 
 /* Wegbaum: Knoten (Wegpunkte) mit Elternknoten; kind 0 = Hauptweg, 1 = Seitengasse; Knoten 0 = Start, Eltern < Kind */
 void MapgenLayoutTree(const MapLayout *l, int *nNode, const double **x, const double **y, const int **parent, const int **kind, int *tourBranches);
@@ -101,8 +116,6 @@ void MapgenStats(int *chunks, int *full);
 void MapgenRenderChunk(int layoutIdx, int variant, int cx, int cy, int chunkSize,
                        unsigned char *coll, unsigned int *ground, unsigned int *overlay, int *hasOverlay);
 
-double MapgenPathValue(double wx, double wy);   /* <0: auf dem Weg (ohne Chunks berechnet) */
-int MapgenSegmentNodes(double wx, double wy, int *child, int *parent);   /* Knoten des Wegstücks unter der Position (Platz: beide gleich); 0 = nicht auf einem Weg */
 const LayoutConf *MapgenLayoutConfOf(int idx);   /* Parameter eines registrierten Layouts (NULL = keines) */
 void MapgenRenderMarkers(int layoutIdx, int variant, int cx, int cy, int S, unsigned *rgba);   /* Marker-Ebene eines Chunks (RGBA, transparent) */
 double MapgenFreeRamMB(void);                    /* freier Arbeitsspeicher (0 = unbekannt) */

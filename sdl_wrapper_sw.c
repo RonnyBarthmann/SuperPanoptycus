@@ -741,7 +741,7 @@ int SW_Point(int x, int y)
 /* Bilder anlegen / laden                                            */
 /* ---------------------------------------------------------------- */
 
-#ifndef PANOPTYCUS_UEFI
+#ifndef SUPERPANOPTYCUS_UEFI
 static uint32_t *SurfaceToArgb(SDL_Surface *surf, int *opaque)
 {
     SDL_Surface *rgba = surf;
@@ -874,7 +874,7 @@ unsigned char *SW_GetImageGreenChannel(int id, int *outW, int *outH)
     return r;
 }
 
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
 int SW_SaveScreenshot(const char *file)
 {
     Flush();
@@ -1025,7 +1025,7 @@ static int X11Init(int w, int h, const char *title)
         return 1;     /* nur 24/32-Bit-TrueColor (BGRA) unterstützt */
     }
     xwin = X.CreateSimpleWindow(dpy, DefaultRootWindow(dpy), 0, 0, (unsigned)w, (unsigned)h, 0, 0, 0);
-    X.StoreName(dpy, xwin, title ? title : "Panoptycus");
+    X.StoreName(dpy, xwin, title ? title : "SuperPanoptycus");
     X.SelectInput(dpy, xwin, KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask |
                              StructureNotifyMask | EnterWindowMask | LeaveWindowMask | ExposureMask);
     wmDelete = X.InternAtom(dpy, "WM_DELETE_WINDOW", False);
@@ -1038,7 +1038,7 @@ static int X11Init(int w, int h, const char *title)
     /* MIT-SHM nur bei lokaler Anzeige */
     const char *disp = getenv("DISPLAY");
     int local = disp && (disp[0] == ':' || !strncmp(disp, "unix:", 5));
-    if (local && !getenv("PANOPTYCUS_NOSHM")) {
+    if (local && !getenv("SUPERPANOPTYCUS_NOSHM")) {
         X.ext = dlopen("libXext.so.6", RTLD_NOW);
         if (X.ext) {
             void *sv = X.lib; X.lib = X.ext;
@@ -1163,7 +1163,7 @@ static void X11Fullscreen(int on)
 /* Fenster (SDL-Oberfläche) / Initialisierung                        */
 /* ---------------------------------------------------------------- */
 
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
 void efi_cursor_overlay(uint32_t *px, int w, int h);
 void efi_cursor_restore(uint32_t *px, int w, int h);
 void efi_gfx_present(const uint32_t *src, int w, int h);
@@ -1182,7 +1182,7 @@ static int SdlWinResize(int w, int h)
     return 0;
 }
 
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
 static int SwInitBackend(void *sdlWindow, int width, int height, const char *title)
 {
     (void)sdlWindow; (void)title;
@@ -1217,9 +1217,9 @@ int SW_Init(void *sdlWindow, int width, int height, const char *title)
 {
     if (SwInitBackend(sdlWindow, width, height, title)) return 1;
     int n = gThreadsCfg;
-    const char *e = getenv("PANOPTYCUS_SW_THREADS");
+    const char *e = getenv("SUPERPANOPTYCUS_SW_THREADS");
     if (e && *e) n = atoi(e);
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
     { int aps = efi_ap_free(); if (n < 0) n = aps >= 3 ? (aps + 1) / 2 : 0; if (n > aps) n = aps; }   /* jeder Thread belegt einen freien Hilfsprozessor */
 #endif
     if (n < 0) { n = SDL_GetCPUCount() / 2; if (n < 2) n = 0; }   /* -1: halbe Anzahl der System-Threads; unter 2 lohnt es nicht (Sofort-Modus) */
@@ -1250,7 +1250,7 @@ void SW_Quit(void)
 
 void SW_WindowSize(int *w, int *h)
 {
-#ifndef PANOPTYCUS_UEFI
+#ifndef SUPERPANOPTYCUS_UEFI
     if (sdlWin) {
         int ww, wh;
         SDL_GetWindowSize(sdlWin, &ww, &wh);
@@ -1263,18 +1263,18 @@ void SW_WindowSize(int *w, int *h)
 
 void SW_SetFullscreen(int on)
 {
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
     (void)on; return;
 #endif
 #ifdef SW_HAVE_X11
     if (useX11) { X11Fullscreen(on); return; }
 #endif
-#ifndef PANOPTYCUS_UEFI
+#ifndef SUPERPANOPTYCUS_UEFI
     if (sdlWin) SDL_SetWindowFullscreen(sdlWin, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 #endif
 }
 
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
 void SW_Present(void)
 {
     Flush();

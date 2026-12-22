@@ -4,7 +4,7 @@
 /* ------------------------------------------------------------------
  * Konfigurationsdateien
  *
- *  panoptycus.conf Einstellungen und Balancing-Faktoren (name = wert).
+ *  superpanoptycus.conf Einstellungen und Balancing-Faktoren (name = wert).
  *                 Einstellungen mit sinnvollem Bereich haben zusätzlich
  *                 name_min / name_max.
  *  data/strength.datStärke-Tabellen für Waffen/Rüstung, Klassenwerte
@@ -57,7 +57,7 @@ int         ConfParseNums(const char *s, double *out, int max);
  X(render_height,       1080, 360, 2160, 1, "Fenster und Anzeige", "Interne Render-Auflösung (Höhe in Pixeln, Breite = 16:9)") \
  X(render_distance,     1024, 256, 4096, 1, "Fenster und Anzeige", "Sichtweite der Kartenkacheln") \
  X(vsync,                  1,   0,    1, 1, "Fenster und Anzeige", "Vertikale Synchronisation (0 = aus, 1 = an)") \
- X(force_software,         0,   0,    1, 0, "Fenster und Anzeige", "Software-Renderer erzwingen (0 = nur wenn die Grafikkarte nicht nutzbar ist, 1 = immer; auch: --software oder PANOPTYCUS_SOFTWARE_RENDERING=1)") \
+ X(force_software,         0,   0,    1, 0, "Fenster und Anzeige", "Software-Renderer erzwingen (0 = nur wenn die Grafikkarte nicht nutzbar ist, 1 = immer; auch: --software oder SUPERPANOPTYCUS_SOFTWARE_RENDERING=1)") \
  X(sw_threads,             -1,  -1,   64, 0, "Fenster und Anzeige", "Render-Threads des Software-Renderers (0 = aus, -1 = halbe Anzahl der System-Threads, ab 2; n = feste Anzahl)") \
  X(max_fps,               60,   0,  360, 1, "Fenster und Anzeige", "Maximale Bildrate (0 = unbegrenzt)") \
  X(floating_text,          1,   0,    1, 1, "Fenster und Anzeige", "Schadenszahlen anzeigen (0 = aus, 1 = an)") \
@@ -157,8 +157,8 @@ extern int    cfgCount;
 void CfgInit(void);                                  /* Standardwerte */
 int  CfgLoad(const char *path);                      /* 0 = Datei fehlt (Standardwerte bleiben) */
 /* Pfade: Konfiguration und Spielstand liegen im Benutzerverzeichnis
- * (Linux ~/.config/panoptycus/panoptycus.conf, ~/.local/share/panoptycus/panoptycus.dat,
- * Windows %APPDATA%\\panoptycus), mit local=1 stattdessen in data/ (portabel). */
+ * (Linux ~/.config/superpanoptycus/superpanoptycus.conf, ~/.local/share/superpanoptycus/superpanoptycus.dat,
+ * Windows %APPDATA%\\superpanoptycus), mit local=1 stattdessen in data/ (portabel). */
 #define DATA_DIR "data"
 void PathsInit(int local);
 const char *PathConf(void);

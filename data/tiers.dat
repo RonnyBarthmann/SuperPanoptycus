@@ -1,4 +1,4 @@
-# Panoptycus - tiers.conf
+# SuperPanoptycus - tiers.conf
 # Werte je Stufe (Tier): Normal, Magisch, Selten, Einzigartig, Boss, Legendär.
 # Die Anzahl der Stufen (6) ist fest im Programm verankert; hier werden nur ihre Werte festgelegt.
 # Genau sechs [tier]-Abschnitte, in dieser Reihenfolge.

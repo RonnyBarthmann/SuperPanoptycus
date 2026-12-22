@@ -232,7 +232,7 @@ void efi_fs_init(void)
     EFI_HANDLE bootDev = NULL;
     if (gBS->HandleProtocol(gImage, &gLoaded, (void **)&li) == EFI_SUCCESS && li) bootDev = li->DeviceHandle;
     UINTN n = 0; EFI_HANDLE *h = NULL;
-    /* 1. Boot-Volume, 2. Volumes, die schon einen Ordner \panoptycus haben */
+    /* 1. Boot-Volume, 2. Volumes, die schon einen Ordner \superpanoptycus haben */
     if (bootDev && gBS->HandleProtocol(bootDev, &gSfs, (void **)&sfs) == EFI_SUCCESS) {
         EFI_FILE_PROTOCOL *r; if (sfs->OpenVolume(sfs, &r) == EFI_SUCCESS) { roots[nRoots++] = r; bootRoot = 0; }
     }
@@ -248,7 +248,7 @@ void efi_fs_init(void)
 
 static int vol_read(const char *name, unsigned char **data, size_t *len)
 {
-    CHAR16 p[160]; char full[150]; snprintf(full, sizeof full, "\\panoptycus\\%s", name); to16(p, full, 160);
+    CHAR16 p[160]; char full[150]; snprintf(full, sizeof full, "\\superpanoptycus\\%s", name); to16(p, full, 160);
     for (int i = 0; i < nRoots; i++) {
         EFI_FILE_PROTOCOL *f = NULL;
         if (roots[i]->Open(roots[i], &f, p, EFI_FILE_MODE_READ, 0) != EFI_SUCCESS) continue;
@@ -262,7 +262,7 @@ static int vol_read(const char *name, unsigned char **data, size_t *len)
 
 static int vol_write(const char *name, const unsigned char *data, size_t len)
 {
-    CHAR16 p[160]; char full[150]; snprintf(full, sizeof full, "\\panoptycus\\%s", name); to16(p, full, 160);
+    CHAR16 p[160]; char full[150]; snprintf(full, sizeof full, "\\superpanoptycus\\%s", name); to16(p, full, 160);
     for (int i = 0; i < nRoots; i++) {
         EFI_FILE_PROTOCOL *dir = open_dir(roots[i], 1);
         if (!dir) continue;
@@ -297,7 +297,7 @@ static Store *store;
 
 static Store *store_find(void)
 {
-    static const EFI_GUID g = EFI_GUID_PANOPTYCUS_STORE;
+    static const EFI_GUID g = EFI_GUID_SUPERPANOPTYCUS_STORE;
     for (UINTN i = 0; i < gST->NumberOfTableEntries; i++) {
         EFI_CONFIGURATION_TABLE *t = &gST->ConfigurationTable[i];
         if (!memcmp(&t->VendorGuid, &g, sizeof g)) { Store *s = (Store *)t->VendorTable; return s && s->magic == STORE_MAGIC ? s : NULL; }
@@ -307,7 +307,7 @@ static Store *store_find(void)
 
 void efi_store_create(void)                    /* Launcher: Block anlegen und anmelden */
 {
-    static const EFI_GUID g = EFI_GUID_PANOPTYCUS_STORE;
+    static const EFI_GUID g = EFI_GUID_SUPERPANOPTYCUS_STORE;
     if (store || store_find()) { store = store ? store : store_find(); return; }
     void *p = NULL;
     if (gBS->AllocatePool(4 /* EfiBootServicesData */, STORE_BYTES, &p) != EFI_SUCCESS || !p) return;
@@ -320,7 +320,7 @@ void efi_store_create(void)                    /* Launcher: Block anlegen und an
 
 void efi_store_destroy(void)                   /* Launcher beim Beenden: Tabelle abmelden, Speicher freigeben */
 {
-    static const EFI_GUID g = EFI_GUID_PANOPTYCUS_STORE;
+    static const EFI_GUID g = EFI_GUID_SUPERPANOPTYCUS_STORE;
     if (!store) return;
     EFI_STATUS (EFIAPI *install)(const EFI_GUID *, void *) = (void *)gBS->InstallConfigurationTable;
     install(&g, NULL);
@@ -466,7 +466,7 @@ static void ram_remove(const char *path)
 }
 static void vol_delete(const char *name)
 {
-    CHAR16 p[160]; char full[150]; snprintf(full, sizeof full, "\\panoptycus\\%s", name); to16(p, full, 160);
+    CHAR16 p[160]; char full[150]; snprintf(full, sizeof full, "\\superpanoptycus\\%s", name); to16(p, full, 160);
     for (int i = 0; i < nRoots; i++) {
         EFI_FILE_PROTOCOL *f = NULL;
         if (roots[i]->Open(roots[i], &f, p, EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0) == EFI_SUCCESS) f->Delete(f);   /* Delete schliesst */

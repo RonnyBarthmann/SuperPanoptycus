@@ -1,4 +1,4 @@
-package de.ronnybarthmann.panoptycus;
+package de.ronnybarthmann.superpanoptycus;
 
 import android.os.Bundle;
 import org.libsdl.app.SDLActivity;

@@ -55,7 +55,7 @@ void efi_input_init(void);
 int  efi_input_key(uint16_t *scan, uint16_t *uni, int *shift);          /* 1 = Taste gelesen */
 void efi_input_pointer(int sw, int sh, int *x, int *y, int *left, int *right, int *wheel, int *present);
 
-/* Launcher: ein zweites EFI-Programm (\EFI\panoptycus\GAME.EFI) auf demselben Datentraeger starten und warten */
+/* Launcher: ein zweites EFI-Programm (\EFI\superpanoptycus\GAME.EFI) auf demselben Datentraeger starten und warten */
 void efi_store_create(void);              /* Launcher: gemeinsamer Dateispeicher fuer Kindprogramme */
 void efi_store_destroy(void);
 int  efi_run_child(const char *args);     /* 0 = Programm lief und endete ohne Fehler, sonst Fehlerwert */

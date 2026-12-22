@@ -26,7 +26,7 @@ static void InitMaps(void) {
     int w = (int)cfg.map_workers;
     if (w == 0) { w = SDL_GetCPUCount() - 1; if (w < 1) w = 1; if (w > 8) w = 8; }
     else if (w < 0) w = 0;
-#ifdef PANOPTYCUS_UEFI
+#ifdef SUPERPANOPTYCUS_UEFI
     /* Jeder Worker (+1 Vorbereitungs-Thread) belegt einen freien Hilfsprozessor; reicht es nicht, laeuft die Erzeugung im Hauptthread */
     { extern int efi_ap_free(void); int aps = efi_ap_free(); if (w > 0) { if (aps < 2) w = 0; else if (w > aps - 1) w = aps - 1; } }
 #endif
@@ -116,17 +116,3 @@ static void DrawOverlay(double xPos, double yPos) { DrawMapLayer(xPos, yPos, 1);
  * Einstellung "collision" = 0: es gibt keine Wände (alles ist frei). */
 static int getMapCollision(int xPos, int yPos) { return CollisionOn() ? MapgenCollision(xPos, yPos) : 0; }
 
-/* prüft die Ecken und die Mitte statt jedes Pixels (viel schneller als die Vollprüfung) */
-static int getMapCollisionBoxCenter(double x, double y, int r) {
-    int xi = (int)floor(x), yi = (int)floor(y);
-    if (getMapCollision(xi, yi)) return 1;
-    if (r <= 0) return 0;
-    int d = r * 7 / 10;
-    return getMapCollision(xi - r, yi) | getMapCollision(xi + r, yi) | getMapCollision(xi, yi - r) | getMapCollision(xi, yi + r) |
-           getMapCollision(xi - d, yi - d) | getMapCollision(xi + d, yi - d) | getMapCollision(xi - d, yi + d) | getMapCollision(xi + d, yi + d);
-}
-
-/* Kollision an dieser Stelle sicher erzeugen (Kartenstart, Offline-Berechnung) */
-static void EnsureMapAround(double x, double y, int r) {
-    for (int dy = -r; dy <= r; dy += r > 0 ? r : 1) for (int dx = -r; dx <= r; dx += r > 0 ? r : 1) MapgenEnsureCollision((int)x + dx, (int)y + dy);
-}

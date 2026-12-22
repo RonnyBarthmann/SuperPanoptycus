@@ -200,24 +200,27 @@ static int ParseLayout(ConfDoc *d, int sec, int idx) {
     else if (st && strcmp(st, "field")) ConfError(d, 0, "style: field, temple oder ruins (nicht '%s')", st);
     c.width = (int)ConfNum(d, sec, "width"); c.height = (int)ConfNum(d, sec, "height");
     c.seed = (unsigned)ConfNum(d, sec, "seed");
-    c.spacing = (int)ConfNumOpt(d, sec, "spacing", 2400);
+    c.spacing = (int)ConfNumOpt(d, sec, "spacing", 768);
     c.spineNodes = (int)ConfNumOpt(d, sec, "spine_nodes", 40);
     c.branches = (int)ConfNumOpt(d, sec, "branches", 20);
     c.branchMin = (int)ConfNumOpt(d, sec, "branch_min", 2);
     c.branchMax = (int)ConfNumOpt(d, sec, "branch_max", 6);
-    c.density = ConfNumOpt(d, sec, "density", 4.0);
+    c.monsters = (int)ConfNumOpt(d, sec, "monsters", 100);
+    c.minibosses = (int)ConfNumOpt(d, sec, "minibosses", 2);
+    c.secrets = (int)ConfNumOpt(d, sec, "secrets", 0);
     c.tourBranches = (int)ConfNumOpt(d, sec, "tour_branches", 0);
     c.plazas = (int)ConfNumOpt(d, sec, "plazas", 8);
     if (c.width > MAP_GRID - 512 || c.height > MAP_GRID - 512) { ConfError(d, 0, "Layout '%s': Karten dürfen höchstens %d Pixel groß sein", c.name, MAP_GRID - 512); return 0; }
-    c.density *= cfg.monster_density;
+    c.densityMul = cfg.monster_density;
     Layouts[idx] = MapgenBuildLayout(&c);
-    if (!Layouts[idx]) { ConfError(d, 0, "Layout '%s' konnte nicht erzeugt werden (Größe mindestens 4096, spacing mindestens 1000)", c.name); return 0; }
+    if (!Layouts[idx]) { ConfError(d, 0, "Layout '%s' konnte nicht erzeugt werden (Breite mindestens 4096, Höhe mindestens 2048, spacing mindestens 512)", c.name); return 0; }
     LayoutStyle[idx] = c.style;
     MapgenRegister(idx, Layouts[idx], c.style, MAPGEN_VARIANTS);
     Template *t = &Templates[idx];
     double sdx, sdy;
     MapgenLayoutInfo(Layouts[idx], &t->startX, &t->startY, &sdx, &sdy, &t->way, &t->nWay, &t->spawn, &t->nSpawn, &t->pathLen);
     MapgenLayoutTree(Layouts[idx], &t->nNode, &t->nodeX, &t->nodeY, &t->par, &t->kind, &t->tour);
+    MapgenLayoutGrid(Layouts[idx], &t->tiles, &t->tw, &t->th, &t->chestSpot, &t->nChestSpot);
     free(t->cFirst); free(t->cNext);
     t->cFirst = (int *)malloc(sizeof(int) * (size_t)t->nNode); t->cNext = (int *)malloc(sizeof(int) * (size_t)t->nNode);
     for (int i = 0; i < t->nNode; i++) t->cFirst[i] = t->cNext[i] = -1;

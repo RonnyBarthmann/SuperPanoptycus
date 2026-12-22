@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Baut panoptycus.apk (Android) aus diesem Repository.
+# Baut superpanoptycus.apk (Android) aus diesem Repository.
 #
 # Voraussetzungen: git, JDK 17, Android SDK + NDK (ANDROID_HOME) - lokal einrichten mit `make android-init`
 # (legt alles in .toolchain/ ab, wird hier automatisch verwendet). In GitHub Actions
 # (ubuntu-latest) ist alles vorhanden - siehe .github/workflows/android.yml.
 #
-#   ./android/build.sh              -> android/build/panoptycus.apk
+#   ./android/build.sh              -> android/build/superpanoptycus.apk
 #   BUILD_TYPE=Debug ./android/build.sh
 #
 # Optional: SDL_DIR / SDL_IMAGE_DIR auf bereits vorhandene Quellen zeigen lassen
@@ -52,7 +52,7 @@ cp "$ROOT"/*.c "$ROOT"/*.h "$ROOT"/*.inc "$JNI/src/"
 #      Grafiken und Karten werden zur Laufzeit erzeugt.
 rm -rf "$ASSETS"
 mkdir -p "$ASSETS/data"
-for f in craft.dat maps.dat monsters.dat shop.dat strength.dat tiers.dat panoptycus.default.conf; do cp "$ROOT/data/$f" "$ASSETS/data/"; done
+for f in craft.dat maps.dat monsters.dat shop.dat strength.dat tiers.dat superpanoptycus.default.conf; do cp "$ROOT/data/$f" "$ASSETS/data/"; done
 
 # ---- Signierschlüssel: Android akzeptiert ein Update nur mit derselben Signatur wie die installierte App.
 #      Ist ANDROID_KEYSTORE gesetzt (Pfad zu einer .keystore-Datei, Passwort "android", Alias androiddebugkey),
@@ -83,5 +83,5 @@ cd "$PROJECT"
 chmod +x gradlew
 ./gradlew --no-daemon "assemble$BUILD_TYPE"
 lower="$(echo "$BUILD_TYPE" | tr 'A-Z' 'a-z')"
-cp "app/build/outputs/apk/$lower/app-$lower.apk" "$WORK/panoptycus.apk"
-echo "Fertig: $WORK/panoptycus.apk"
+cp "app/build/outputs/apk/$lower/app-$lower.apk" "$WORK/superpanoptycus.apk"
+echo "Fertig: $WORK/superpanoptycus.apk"

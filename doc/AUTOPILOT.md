@@ -1,11 +1,11 @@
 # Autopilot und KI – wie Helden und Monster „denken“
 
-Quelle: `sim.c` (Abschnitte „Monster-KI“, `HeroAI`, `HeroAIPotions`, `HeroAISkills`, `HeroPatrol`, `HeroStepTo`,
-„Autopilot: Wegpunkte mit Backtracking“). Der Wegbaum kommt aus `mapgen.c` (siehe [MAPGEN.md](MAPGEN.md)).
+Quelle: `sim.c` (Abschnitte „Monster-KI“, `HeroAI`, `HeroAIPotions`, `HeroAISkills`, `HeroPatrol`, `HeroSeekChest`) und
+`nav.c` (Wegfindung auf dem Kachelraster). Der Wegbaum kommt aus `mapgen.c` (siehe [MAPGEN.md](MAPGEN.md)).
 Alle Werte, die hier mit `cfg.` oder als Konfigurationsschlüssel genannt sind, stehen in
 [CONFIG.md](CONFIG.md). Die Simulation läuft mit festen **60 Ticks pro Sekunde** (`FPS`), unabhängig von der Bildrate.
 
-Es gibt keine Lernverfahren und kein echtes Pathfinding: Alles sind kleine, feste Regeln.
+Es gibt keine Lernverfahren: Alles sind kleine, feste Regeln plus eine Wegsuche auf den Kacheln.
 
 ---
 
@@ -29,22 +29,22 @@ Zusätzlich: **Auto-Weiter** (`n`) startet nach dem Sieg die nächste Karte; nac
 
 Reihenfolge:
 
-1. **Ziel wählen.** Ein vorhandenes Fokus-Ziel (Klick auf ein Monster) bleibt, sonst das nächste Monster innerhalb von
-   `hero_aggro_range` (Standard 720 px). Ziele **hinter Wänden werden ignoriert** (`HasLineOfSight`) und kurz nach dem
-   Festhängen ebenfalls (`ignoreT`).
+1. **Ziel wählen.** Ein Fokus-Ziel (Klick auf ein Monster) bleibt, sonst das nächste Monster innerhalb von
+   `hero_aggro_range`, zu dem **Sichtlinie** besteht. Ein gesehenes Ziel wird noch 4 Sekunden weiter verfolgt, auch wenn es
+   kurz verdeckt ist. Gibt es 25 Sekunden lang keinen neuen Wegpunkt, werden ferne Gegner eine Weile ignoriert.
 2. **Rückzug.** Fällt das Leben unter `hero_retreat_hp` (Anteil, Standard 0,22), gibt es keinen Heiltrank mehr und sind
    Gegner in der Nähe (450 px), flieht der Held (`retreat`), bis das Leben über `hero_retreat_resume_hp` (0,6) steigt oder
    kein Gegner mehr da ist.
 3. **Tränke** (`HeroAIPotions`), 4. **Skills** (`HeroAISkills`) – siehe unten.
 5. **Bewegung und Angriff:**
-   * Kein Ziel → `HeroPatrol` (Wegpunkte, A.4).
-   * Auf der Flucht → 100 px vom Gegner weglaufen.
-   * **Fernkämpfer** (Bogenschütze, Magier, Schamane, Priester – `ClassIsRanged`) halten Abstand: Ist der Gegner näher als 30 %
-     der Reichweite, weichen sie zurück („kiten“). Haltedistanz 0,7 × Reichweite (Nahkämpfer 0,8 ×).
-   * Ist der Gegner weiter weg als die Haltedistanz, läuft der Held hin.
+   * Kein Ziel → Kiste in der Nähe holen (`HeroSeekChest`), sonst `HeroPatrol` (Wegpunkte, A.4).
+   * Auf der Flucht → weg vom Gegner.
+   * **Fernkämpfer** halten Abstand („kiten“), außer gegen Fledermäuse. Haltedistanz 0,7 × Reichweite (Nahkämpfer 0,8 ×).
+   * Ohne freie Schusslinie geht der Fernkämpfer auf die Ebene des Gegners.
    * Innerhalb der Reichweite: Grundangriff (`HeroBasicAttack`).
-   * **Freier Schuss:** Ein Fernkämpfer ohne Schusslinie (`HasClearShot`, z. B. Ecke im Weg) schießt nicht, sondern weicht
-     seitlich aus (70/130/190 px, Seite wechselt alle 90 Ticks), bis die Linie frei ist.
+
+**Kisten** liegen in der Karte. Der Held nimmt jede mit, die er berührt (sofern die Stufe angewählt und Platz im Rucksack ist).
+Ohne Kampf sucht der Autopilot alle 30 Ticks nach einer erreichbaren Kiste in der Nähe und holt sie.
 
 ### A.3 Tränke und Skills
 
@@ -82,7 +82,7 @@ Zustand je Held (nur Laufzeit, **nicht** im Spielstand): `gVis[h][knoten]` errei
 
 **Ablauf.**
 1. Ziel erreicht (Abstand < Schrittweite + 12)? → `NavArrive`: Knoten als erreicht markieren (neuer Knoten ⇒ Watchdog zurücksetzen), nächstes Ziel wählen.
-2. `NavValidate`: Ist das Ziel für die aktuelle Position noch sinnvoll? Sonst neu wählen.
+2. Kein Ziel? → `NavChoose`.
 3. Zum Ziel laufen (`HeroStepTo`).
 
 **Zielwahl am Knoten `n`** (`NavNext`):
@@ -92,12 +92,7 @@ Zustand je Held (nur Laufzeit, **nicht** im Spielstand): `gVis[h][knoten]` errei
 
 `done[i]` = Knoten `i` erreicht **und** alle Kinder erledigt (Seitengassen nur bei `tour_branches = 1`). Wird bei Bedarf in O(Knoten) berechnet.
 
-**Held steht irgendwo anders** (`NavValidate`):
-* *Auf einem Wegstück (c, p)*: Ziel bleibt, wenn es c oder p ist, oder ein Nachbar eines Endpunktes in < 500 px (Kreuzung).
-  Sonst **vorwärts vor zurück**: ist c noch nicht erledigt → c, sonst p. (Kein Zurücklaufen nach einem Kampf.)
-* *Auf einem Platz*: Ziel bleibt bei Platzknoten oder dessen Nachbarn, sonst Platzmitte.
-* *Abseits aller Wege* (Gedränge, weggeschubst): Ziel bleibt, solange Sichtlinie besteht; sonst nächster Knoten mit Sichtlinie,
-  sonst nächster Knoten überhaupt.
+**Neues Ziel** (`NavChoose`, z. B. nach manueller Steuerung): Ausgangspunkt ist der Raum, in dem der Held steht.
 
 **„Nur Hauptweg“** (`Hero.mainOnly`, Reiter Helden, auch im Editor): Bei 1 werden Seitengassen übersprungen; der Held folgt nur
 dem Hauptweg bis zum Boss. Das Ende der Karte kommt mit dem Tod des Bosses am Ende des Hauptwegs.
@@ -105,22 +100,20 @@ dem Hauptweg bis zum Boss. Das Ende der Karte kommt mit dem Tod des Bosses am En
 **Vorausschau für den Kartengenerator:** `HeroFuturePos` liefert die voraussichtliche Position (nächstes Ziel entlang des
 Baums); der Kartengenerator erzeugt dort zuerst Chunks (`mapgen_lookahead`).
 
-### A.5 Ausweichen und Festhänge-Schutz (drei Stufen)
+### A.5 Bewegung im Sidescroller (`nav.c`)
 
-1. **Ausweichen** (`HeroStepTo`): Jeder Schritt wird in Teilschritte à ≤ 8 px zerlegt. Ist der Weg blockiert (Zaun, Fass,
-   Kiste), werden Schritte in **±30°, ±60°, ±100°** zur Zielrichtung versucht.
-2. **Stuck-Erkennung** (alle 150 Ticks): < 30 px bewegt, kein Kampf, kein Gegner < 150 px → Ziel neu wählen und Monster 240 Ticks
-   lang ignorieren (`ignoreT`). Passiert es innerhalb dieser Zeit noch einmal, wird der aktuelle Knoten **übersprungen** (als erreicht markiert).
-3. **Watchdog** (`autopilot_watchdog_minutes`, Standard 10 Spielminuten, 0 = aus): Hat ein Held diese Zeit lang keinen **neuen**
-   Knoten erreicht, wird er zum Startpunkt versetzt (Karte und besiegte Monster bleiben) und alle Knoten gelten wieder als unentdeckt.
-   Der Zähler läuft nur bei aktivem Autopiloten und zählt Spielzeit (auch beim Offline-Fortschritt).
+Jede Kachel, in der eine Figur stehen oder klettern kann, ist ein Knoten. Kanten: **laufen**, **klettern** (Leiter, Seil),
+**springen** (bis 2 Kacheln hoch und weit) und **fallen** (über Kanten, durch Plattformen). Eine Dijkstra-Suche liefert den
+nächsten Schritt; die Figur führt ihn vollständig aus, dann wird neu gesucht. Sprünge und Stürze laufen auch während eines
+Angriffs zu Ende.
+
+Als Sicherheitsnetz bleiben die **Stuck-Erkennung** (alle 150 Ticks) und der **Watchdog** (`autopilot_watchdog_minutes`:
+so lange kein neuer Knoten → zurück zum Start).
 
 ### A.6 Bekannte Grenzen
 
-* **Kein echtes Pathfinding.** Hinter einer Hecke ohne Sichtlinie bleibt dem Held nur „nächster Knoten überhaupt“ (→ Stuck/Watchdog).
-  *Idee:* auf dem Wegfeld (`PathField`) bergab laufen, wenn keine Sichtlinie besteht.
-* Zwei Helden auf einer Karte haben getrennte Markierungen und laufen identisch (Idee: gegenläufige Reihenfolge der Seitengassen).
-* Reihenfolge der Seitengassen: nach Knotenindex (Alternative: nächstgelegene zuerst).
+* Zwei Helden auf einer Karte haben getrennte Markierungen und laufen fast identisch.
+* Reihenfolge der Abzweige: nach Knotenindex, nicht nach Entfernung.
 
 ---
 
@@ -135,16 +128,15 @@ Nur **aktive** Monster rechnen: Monster innerhalb von `monster_active_range` (St
 
 | Typ | Verhalten |
 |---|---|
-| Dämon, Schleim (Standard) | läuft zum Helden; bei Kontakt (Radius + Heldenradius + 6) Schlag, Abklingzeit 40 Ticks |
-| Unhold (`BRUTE`) | wie oben, aber Abklingzeit 70 Ticks (schlägt hart) |
-| Fledermaus | Zickzack-Anflug (± 55° Sinus-Schwenk), Abklingzeit 28 Ticks, schnell |
-| Spucker | hält **300–460 px Abstand** (weicht mit 80 % Tempo zurück), schießt unter 700 px alle 100 Ticks ein Projektil |
-| Zwischenboss / Boss | zusätzlich alle 420 bzw. 300 Ticks (bei Entfernung < 900 px) ein **Projektilring** (10 bzw. 16 Projektile, zufälliger Startwinkel) |
+| Dämon | läuft **nur auf seiner Ebene** (nicht über Kanten, keine Leitern); Nahkampf, Abklingzeit 40 Ticks |
+| Schleim | wie Dämon, langsamer, mehr Leben |
+| Fledermaus | **fliegt frei** (auch senkrecht), sehr wenig Angriff und Leben; ohne Sichtlinie kreist sie am Ruheplatz |
+| Unhold (`BRUTE`) | größer, langsamer, stärker; **nutzt Leitern und Seile**, um dem Helden zu folgen |
+| Spucker | nur auf seiner Ebene; hält Abstand und schießt **waagerecht**, wenn der Held auf gleicher Höhe ist |
+| Zwischenboss / Boss | Unholde, zusätzlich **Projektilring** (10 bzw. 16 Projektile) bei Sichtlinie |
 
-* **Bewegung** (`MonsterMove`): Kollision wird gegen die Karte geprüft (Radius 12), bei Blockade gleitet das Monster entlang der
-  Achse. Monster haben keinen Pfadfinder; sie laufen geradeaus auf den Helden zu.
 * **Schaden** an Helden: `HeroTakeDamage(roh, Monster-Level)` – siehe Schadensformel in [MANUAL.md](MANUAL.md).
 * **Auseinanderschieben** (`SeparateMonsters`): Monster stapeln sich nicht, sondern schieben sich gegenseitig weg.
 * **Rollen:** normal, Zwischenboss (Stufe `miniboss_tier` = Selten, Größe ×1,3) und Boss (Stufe `boss_tier` = Boss, Größe ×1,7,
   Tempo × `boss_speed_mul`). Normale Monster erscheinen je nach Stufe mit `monster_spawn_percent` (`data/tiers.dat`).
-* Der Tod eines Bosses beendet die Karte; Kisten fallen bei jedem Tod (`monster_chest_rolls` je Stufe).
+* Der Tod eines Bosses beendet die Karte; Monster lassen **keine Kisten** fallen; Erfahrung, Gold und Diamanten gibt es wie im Original.

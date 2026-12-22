@@ -172,7 +172,7 @@ static int InitSdl(int width, int height, const char *title, int withRenderer)
 
     if (withRenderer) {
         SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");   /* weiche Skalierung */
-        if (getenv("PANOPTYCUS_SOFTWARE"))   /* z.B. für Tests ohne GPU/Display */
+        if (getenv("SUPERPANOPTYCUS_SOFTWARE"))   /* z.B. für Tests ohne GPU/Display */
             renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
         else
             renderer = SDL_CreateRenderer(window, -1,

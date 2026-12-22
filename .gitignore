@@ -1,8 +1,8 @@
-/panoptycus
-/panoptycus.exe
-data/panoptycus.conf
-data/panoptycus.dat
-data/panoptycus.dat.bak
+/superpanoptycus
+/superpanoptycus.exe
+data/superpanoptycus.conf
+data/superpanoptycus.dat
+data/superpanoptycus.dat.bak
 *.o
 /tests/bin/
 savegame.dat

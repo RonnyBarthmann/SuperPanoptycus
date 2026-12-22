@@ -39,12 +39,17 @@ enum {
 
 enum { ROLE_NORMAL = 0, ROLE_MINIBOSS = 1, ROLE_BOSS = 2 };
 
+/* laufende Bewegung einer Figur zwischen zwei Kacheln (Seitenansicht, nicht gespeichert) */
+typedef struct { int type, goal; double sx, sy, ex, ey, u, dur; } Mover;
+
 typedef struct {
     int    exist, alive, type, tier, role, level;
     double x, y, angle, hp, hpMax, atk, speed, radius;
     int    attackCd, shootCd, specialCd, hitFlash, poisonFrames, aggro, lastHero;
     double poisonDps, wanderA;
     int    wanderT;
+    Mover  mv;                       /* Unhold: Weg über Leitern und Seile */
+    double homeY;                    /* Fledermaus: Ruhehöhe */
 } Monster;
 
 /* ---- Projektile ---- */
@@ -132,9 +137,14 @@ typedef struct {
     int    nNode;  const double *nodeX, *nodeY; const int *par, *kind;   /* Wegbaum (Wegpunkte), Knoten 0 = Start */
     int    *cFirst, *cNext;           /* Kinderlisten: Seitengassen zuerst, Hauptweg zuletzt */
     int    tour;                      /* 1 = Seitengassen werden abgelaufen */
+    const unsigned char *tiles; int tw, th;     /* Kachelraster (MT_*) */
+    const MgChest *chestSpot; int nChestSpot;   /* Kistenplätze */
 } Template;
 
 enum { RUN_PLAYING = 0, RUN_CLEARED, RUN_LOST };
+
+#define MAX_MAPCHEST 1536
+typedef struct { double x, y; int tier, taken; } MapChest;      /* y = Boden */
 
 typedef struct {
     int     used, stage, nHeroes, heroId[2];
@@ -142,6 +152,7 @@ typedef struct {
     int     nMon;                      /* belegte Plätze in mon[] */
     int     nAct, act[MAX_MONSTERS];   /* Monster in Heldennähe (nur diese werden bearbeitet) */
     Monster mon[MAX_MONSTERS];
+    int     nChest; MapChest chest[MAX_MAPCHEST];   /* Kisten, die in der Karte liegen */
 } Instance;
 
 /* ---- Spieler ---- */

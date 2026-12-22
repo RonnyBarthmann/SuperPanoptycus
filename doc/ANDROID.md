@@ -1,4 +1,4 @@
-# Panoptycus für Android
+# SuperPanoptycus für Android
 
 Der Android-Port nutzt **denselben C-Code** wie der Desktop (SDL2 läuft auch unter Android). Der Code liegt als natives Modul
 (`libmain.so`) in einer kleinen Android-Studio-/Gradle-Vorlage (`android/template/`). Unterschiede im Quelltext sind mit
@@ -6,11 +6,11 @@ Der Android-Port nutzt **denselben C-Code** wie der Desktop (SDL2 läuft auch un
 
 ## 1. Bauen
 
-Die APK `panoptycus.apk` entsteht entweder automatisch per GitHub Actions oder lokal:
+Die APK `superpanoptycus.apk` entsteht entweder automatisch per GitHub Actions oder lokal:
 
 ```
 make android-init          # einmalig: JDK 17 + Android SDK/NDK nach .toolchain/ laden (ca. 2 GB, nur Linux)
-make android               # -> android/build/panoptycus.apk   (BUILD_TYPE=Debug make android für Debug)
+make android               # -> android/build/superpanoptycus.apk   (BUILD_TYPE=Debug make android für Debug)
 ```
 
 * `make android` richtet die Toolchain bei Bedarf selbst ein, sofern keine eigene (`ANDROID_HOME`) gesetzt ist.
@@ -22,14 +22,14 @@ make android               # -> android/build/panoptycus.apk   (BUILD_TYPE=Debug
 * Die APK ist mit dem **Debug-Schlüssel** signiert und direkt installierbar (Installation aus unbekannten Quellen erlauben).
 * Das normale `make` baut weiterhin die Linux-Version.
 * **GitHub Actions:** `.github/workflows/android.yml` baut bei jedem Push auf `main`/`master` (oder manuell unter
-  *Actions → Android APK → Run workflow*) und legt `panoptycus-apk` als Artifact ab.
+  *Actions → Android APK → Run workflow*) und legt `superpanoptycus-apk` als Artifact ab.
 * Architekturen: `arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86` (`app/build.gradle`, `jni/Application.mk`); `minSdk 24`, `targetSdk 35`.
 
 Die APK enthält **keine** Dokumentation (`doc/`); sie steht nur in den Desktop-Paketen und im Repository.
 
 ## 2. Java-Teil
 
-`android/template/app/src/main/java/de/ronnybarthmann/panoptycus/` enthält `GameActivity` und `EditorActivity` (beide erweitern
+`android/template/app/src/main/java/de/ronnybarthmann/superpanoptycus/` enthält `GameActivity` und `EditorActivity` (beide erweitern
 `SDLActivity`, laden `SDL2`, `SDL2_image`, `main`). Der Editor startet mit `--editor --touch`. Das Manifest verweist auf diese Klassen –
 fehlen sie, stürzt die App beim Start sofort mit `ClassNotFoundException` ab. Beide Activities laufen im Querformat
 (`sensorLandscape`).
@@ -37,9 +37,9 @@ fehlen sie, stürzt die App beim Start sofort mit `ClassNotFoundException` ab. B
 ## 3. Unterschiede zum Desktop
 
 ### Dateien
-* Einstellungen und Spielstand (`panoptycus.conf`, `panoptycus.dat`) liegen im **App-Speicher** (`SDL_AndroidGetInternalStoragePath`),
+* Einstellungen und Spielstand (`superpanoptycus.conf`, `superpanoptycus.dat`) liegen im **App-Speicher** (`SDL_AndroidGetInternalStoragePath`),
   keine Berechtigungen nötig. `--local` gibt es nicht.
-* Die Datendateien (`data/*.dat`, `panoptycus.default.conf`) liegen als **Assets in der APK**; `ConfLoad` liest sie per `SDL_RWops`
+* Die Datendateien (`data/*.dat`, `superpanoptycus.default.conf`) liegen als **Assets in der APK**; `ConfLoad` liest sie per `SDL_RWops`
   und stellt sie als `FILE*` bereit (`OpenApkAsset`).
 * Beim Wechsel in den Hintergrund wird **sofort gespeichert**.
 
